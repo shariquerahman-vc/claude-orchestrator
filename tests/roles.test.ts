@@ -11,12 +11,32 @@ const role = (key: string) => {
 }
 
 describe('roles', () => {
-  test('runs the architect on Sonnet and Product and CTO on Opus, whatever the options', () => {
+  test('defaults the architect to Sonnet and Product and CTO to Opus', () => {
     const options = { frontendModel: 'glm-4.6' }
 
     expect(modelOf(role('solutions-architect'), options)).toBe('sonnet')
     expect(modelOf(role('product-expert'), options)).toBe('opus')
     expect(modelOf(role('cto'), options)).toBe('opus')
+  })
+
+  test('lets the planning roles take another model', () => {
+    const options = { productModel: 'sonnet', architectModel: 'opus', ctoModel: 'glm-4.6' }
+
+    expect(modelOf(role('product-expert'), options)).toBe('sonnet')
+    expect(modelOf(role('solutions-architect'), options)).toBe('opus')
+    expect(modelOf(role('cto'), options)).toBe('glm-4.6')
+  })
+
+  test('falls back to a planning role\'s own default for a malformed model', () => {
+    expect(modelOf(role('cto'), { ctoModel: 'bad model' })).toBe('opus')
+    expect(modelOf(role('solutions-architect'), { architectModel: '' })).toBe('sonnet')
+  })
+
+  test('gives every role its own model option', () => {
+    const options = ROLES.map(one => one.modelOption)
+
+    expect(options.every(option => option !== undefined)).toBe(true)
+    expect(new Set(options).size).toBe(ROLES.length)
   })
 
   test('lets the engineers take a third-party model', () => {

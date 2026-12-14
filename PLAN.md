@@ -111,13 +111,16 @@ Where it shows:
 | Option | Default | Meaning |
 |--------|---------|---------|
 | `mode` | `auto` | `auto`: heavy coding prompts get the team. `manual`: only prompts starting with `team:` |
+| `productModel` | `opus` | Alias or model-router id |
+| `architectModel` | `sonnet` | Alias or model-router id |
+| `ctoModel` | `opus` | Alias or model-router id (design review and sign-off) |
 | `frontendModel` | `sonnet` | Alias or model-router id |
 | `backendModel` | `sonnet` | Alias or model-router id |
 | `qaModel` | `sonnet` | Alias or model-router id |
 | `reviewerModel` | `sonnet` | Alias or model-router id: an outside model for the code review |
 
-A malformed model id falls back to `sonnet` and is logged. Architect stays
-Sonnet; Product Expert and CTO stay Opus, as specified.
+A malformed or unset model id falls back to the role's default (Opus for
+Product Expert and CTO, Sonnet for the rest).
 
 ## Files
 

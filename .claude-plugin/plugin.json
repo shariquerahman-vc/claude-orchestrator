@@ -1,7 +1,7 @@
 {
   "name": "orchestrator",
   "version": "0.2.0",
-  "description": "Picks the model for each part of a task: a heavy coding prompt is run by a team of role agents (Solutions Architect, Frontend, Backend, QA and an outside Code Reviewer on Sonnet or a third-party model; Product Expert and CTO on Opus), and every plan comes with a token estimate. A team view pane follows each run: phases, agents, tokens against the estimate, and each agent's brief and report.",
+  "description": "Picks the model for each part of a task, each role's model configurable: a heavy coding prompt is run by a team of role agents (Solutions Architect, Frontend, Backend, QA and an outside Code Reviewer on Sonnet or a third-party model; Product Expert and CTO on Opus), and every plan comes with a token estimate. A team view pane follows each run: phases, agents, tokens against the estimate, and each agent's brief and report.",
   "author": {
     "name": "shariquerahman-vc",
     "url": "https://github.com/shariquerahman-vc"
@@ -16,6 +16,27 @@
         "manual"
       ],
       "default": "auto",
+      "required": false
+    },
+    "productModel": {
+      "type": "string",
+      "title": "Product Expert's model",
+      "description": "opus, sonnet, or a third-party model id served by a model router (see the README).",
+      "default": "opus",
+      "required": false
+    },
+    "architectModel": {
+      "type": "string",
+      "title": "Solutions Architect's model",
+      "description": "sonnet, opus, or a third-party model id served by a model router (see the README).",
+      "default": "sonnet",
+      "required": false
+    },
+    "ctoModel": {
+      "type": "string",
+      "title": "CTO's model",
+      "description": "opus, sonnet, or a third-party model id served by a model router (see the README). The CTO reviews the design and signs off the work on this one model.",
+      "default": "opus",
       "required": false
     },
     "frontendModel": {

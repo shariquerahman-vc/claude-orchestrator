@@ -24,7 +24,7 @@ To update: `claude plugin update orchestrator@orchestrator`.
 
 | Phase | Agent type | Model |
 | --- | --- | --- |
-| 1 | `orchestrator:product-expert` | Opus |
+| 1 | `orchestrator:product-expert` | Opus, or another model |
 | 2 | `orchestrator:solutions-architect` | Sonnet |
 | 3 | `orchestrator:cto` (reviews the design) | Opus |
 | 4 | `orchestrator:frontend-engineer` + `orchestrator:backend-engineer`, in parallel | Sonnet, or a third-party model |
@@ -117,17 +117,20 @@ transcript line gives the **actual** tokens per role to compare against.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `mode` | `auto` | `auto`: heavy coding prompts get the team. `manual`: only `team:` prompts do. |
+| `productModel` | `opus` | The Product Expert's model. |
+| `architectModel` | `sonnet` | The Solutions Architect's model. |
+| `ctoModel` | `opus` | The CTO's model, for both the design review and the sign-off. |
 | `frontendModel` | `sonnet` | The Frontend Engineer's model: an alias or a model id. |
 | `backendModel` | `sonnet` | The Backend Engineer's model. |
 | `qaModel` | `sonnet` | The QA Engineer's model. |
 | `reviewerModel` | `sonnet` | The Code Reviewer's model: set a third-party id for a review from outside the models that built the change. |
 
-A malformed id falls back to `sonnet`. The architect stays on Sonnet and the
-Product Expert and CTO on Opus.
+Every role's model is configurable. An unset or malformed id falls back to the
+role's default: Opus for the Product Expert and CTO, Sonnet for the rest.
 
 ### Third-party models
 
-Set an engineer's option to an id from the model router's config, for example
+Set any role's option to an id from the model router's config, for example
 `glm-4.6`, and start Claude Code with its `claude-models` launcher so the id
 is served. The router is a separate tool, not part of this plugin: see
 [tools/model-router](https://github.com/shariquerahman-vc/claude-code/tree/main/tools/model-router). Without the router, that role fails with a model error and
@@ -142,6 +145,7 @@ mode keeps it for the tasks you pick.
 
     claude plugin validate .
     claude plugin test .
+    node scripts/check-manifest.mjs
     claude --plugin-dir .
 
 The tests run on Claude Code's own mod test harness (`claude-code/testing`),

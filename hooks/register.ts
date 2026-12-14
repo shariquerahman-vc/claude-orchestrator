@@ -386,8 +386,9 @@ async function beginRun(
  * a line of actual usage afterwards.
  *
  * @param on the engine's registrar
- * @param options `mode` (`auto` or `manual`) and the `frontendModel`,
- *   `backendModel` and `qaModel` of the engineers
+ * @param options `mode` (`auto` or `manual`) and each role's model option
+ *   (`productModel`, `architectModel`, `ctoModel`, `frontendModel`,
+ *   `backendModel`, `qaModel`, `reviewerModel`)
  */
 export function register(on: On, options: PluginOptions): void {
   let isTeamRunning = false
