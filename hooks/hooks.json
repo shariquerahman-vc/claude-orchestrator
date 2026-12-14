@@ -1,0 +1,4 @@
+{
+  "description": "Orchestrator: classifies each prompt, runs heavy coding work as a team of role agents on the right models, and estimates the tokens it needs",
+  "modules": ["./register.ts"]
+}
