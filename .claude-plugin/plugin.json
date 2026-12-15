@@ -1,6 +1,6 @@
 {
   "name": "orchestrator",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Picks the model for each part of a task, each role's model configurable: a heavy coding prompt is run by a team of role agents (Solutions Architect, Frontend, Backend, QA and an outside Code Reviewer on Sonnet or a third-party model; Product Expert and CTO on Opus), and every plan comes with a token estimate. A team view pane follows each run: phases, agents, tokens against the estimate, and each agent's brief and report.",
   "author": {
     "name": "shariquerahman-vc",
