@@ -13,7 +13,7 @@ import {
   summaryOf,
   tableOf,
 } from '../hooks/plan'
-import { ROLES, rolesFor } from '../hooks/roles'
+import { ROLES } from '../hooks/roles'
 
 tier('user')
 
@@ -186,8 +186,68 @@ describe('phasesOf', () => {
   })
 
   test('drops the engineer a one-sided task does not need, and keeps the phase', () => {
-    const phases = phasesOf(estimate(rolesFor(['backend']), MODELS, 'medium', 0))
+    const phases = phasesOf(estimate(ROLES.filter(role => role.area !== 'frontend'), MODELS, 'medium', 0))
 
     expect(phases[3]?.roles).toEqual(['backend-engineer'])
+  })
+
+  test('skips the CTO design review when there is no architect, and numbers the rest in order', () => {
+    const roles = ROLES.filter(role => role.key !== 'solutions-architect')
+    const planned = estimate(roles, MODELS, 'medium', 0)
+
+    expect(phasesOf(planned).map(phase => phase.title)).toEqual([
+      'Product', 'Implement', 'QA', 'Code review', 'Sign-off',
+    ])
+    expect(instructionsOf(classify(TASK), planned)).toContain('2. orchestrator:frontend-engineer')
+  })
+
+  test('names the roles left out so the coordinator does not add them back', () => {
+    const roles = ROLES.filter(role => role.key !== 'product-expert')
+    const text = instructionsOf(classify(TASK), estimate(roles, MODELS, 'medium', 0), {
+      skipped: [{ role: ROLES[0]!, reason: 'the behaviour is already specified' }],
+    })
+
+    expect(text).toContain('do not run them: orchestrator:product-expert (the behaviour is already specified)')
+  })
+})
+
+describe('plan: left-out phases', () => {
+  test('writes millions, not four- or five-digit counts of thousands', () => {
+    expect(formatTokens(999_499)).toBe('999k')
+    expect(formatTokens(999_500)).toBe('1.0M')
+    expect(formatTokens(999_999)).toBe('1.0M')
+    expect(formatTokens(1_250_000)).toBe('1.3M')
+    expect(formatTokens(10_000_000)).toBe('10.0M')
+  })
+
+  test('words the QA, implement and sign-off phases for a team with no Product Expert or Architect', () => {
+    const roles = ROLES.filter(role => role.key !== 'product-expert' && role.key !== 'solutions-architect')
+    const text = instructionsOf(classify(TASK), estimate(roles, MODELS, 'medium', 0))
+
+    expect(text).toContain('implement what the person asked for')
+    expect(text).toContain('state the acceptance criteria in the brief')
+    expect(text).toContain("sign off the finished work against the person's request")
+    expect(text).not.toContain('against the contracts')
+  })
+})
+
+describe('summaryOf: what was left out', () => {
+  test('names the roles it left out, and nothing when none', () => {
+    const rows = estimate(ROLES, MODELS, 'medium', 0)
+    const skipped = [{ role: ROLES[0]!, reason: 'no' }]
+
+    expect(summaryOf(rows, skipped)).toContain(`left out: ${ROLES[0]!.title}`)
+    expect(summaryOf(rows)).not.toContain('left out')
+  })
+})
+
+describe('summaryOf: wording', () => {
+  test('says "1 agent", and counts the roles left out past three', () => {
+    const one = estimate([ROLES[3]!], MODELS, 'small', 0)
+    const six = ROLES.slice(0, 6).map(role => ({ role, reason: 'no' }))
+
+    expect(summaryOf(one)).toMatch(/^Orchestrator: 1 agent · /)
+    expect(summaryOf(one, six)).toContain('left out: 6 roles')
+    expect(summaryOf(one, six).length).toBeLessThan(90)
   })
 })

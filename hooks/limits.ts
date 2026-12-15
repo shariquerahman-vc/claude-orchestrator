@@ -44,16 +44,36 @@ export const SIZE_FACTORS = { small: 0.5, medium: 1, large: 2.5 } as const
 /** Prompt origins that are the person's own words, not a notification or another plugin's. */
 export const PERSONAL_ORIGINS: ReadonlySet<string> = new Set(['composer', 'bridge', 'sdk'])
 
+/** How many cells of status line the band above the prompt shows, so its row stays on one line beside the button. */
+export const BAND_TEXT_COLUMNS = 48
+
 /** The team view pane's id, and how wide it docks at most. */
 export const PANE_ID = 'orchestrator-team'
 export const PANE_TITLE = 'Orchestrator team'
 export const PANE_COLUMNS = 74
 
+/**
+ * Coordinator turns that may end with the final phase part run and nothing
+ * working before the run is over: one is a turn between spawns, two a role it
+ * left out.
+ */
+export const MAX_IDLE_TURNS = 2
+
+/**
+ * How long after a run ended an agent of its plan may still reopen it: a late
+ * spawn of the same coordinator turn or the next, not another task an hour on.
+ */
+export const REOPEN_WINDOW_MS = 30 * 60_000
+
 /** How often a running team's agents are read for the pane, in milliseconds. */
 export const POLL_MS = 2_000
 
-/** Below this many columns the board drops the model and sparkline columns. */
-export const WIDE_MIN_COLUMNS = 60
+/**
+ * Below this many columns the board drops the model and sparkline columns. A
+ * wide row is 57 cells, the short " you " chip adds 5, and one cell is spare,
+ * so no row is wider than the pane (the long chip needs 69 columns).
+ */
+export const WIDE_MIN_COLUMNS = 63
 
 /** Below this many columns the header shows Maestro in one line, not three. */
 export const HEADER_MIN_COLUMNS = 52

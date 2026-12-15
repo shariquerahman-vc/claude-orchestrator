@@ -7,6 +7,7 @@ import { type Ledger, actualsLine, teamStateOf, withTeam } from './actuals'
 import {
   FALLBACK_MODEL,
   FORCE_PREFIX,
+  MAX_IDLE_TURNS,
   PANE_COLUMNS,
   PANE_ID,
   PANE_TITLE,
@@ -14,15 +15,20 @@ import {
   POLL_MS,
   VIEW_ARGUMENT,
 } from './limits'
+import { asciiOf } from './format'
 import { mascotStateOf, miniMascotOf } from './mascot'
 import { type Look, isAsciiOf, isColorlessOf, schemeOf } from './palette'
 import { viewAfterKey } from './pane-keys'
 import { tableOf } from './plan'
 import { ROLES, agentTypeOf } from './roles'
-import { type TeamPrompt, modelsOf, planFor, teamPromptFor } from './submit'
+import { type TeamPrompt, modelsOf, parseForced, planFor, teamPromptFor } from './submit'
 import {
+  isFinalPhasePartRun,
   isPlanDone,
+  isReopenedBy,
   isRunActive,
+  isRunning,
+  isWorking,
   roleOf,
   startRun,
   statusLineOf,
@@ -30,6 +36,7 @@ import {
   withReport,
   withNeeds,
   withSnapshot,
+  withReopen,
   withSpawn,
   withoutNeeds,
 } from './team-state'
@@ -50,21 +57,37 @@ function teamText(options: PluginOptions): string {
   return [
     'Orchestrator team:',
     ...lines,
-    `Run /${COMMAND} <task> for a plan and token estimate, start a prompt with ${FORCE_PREFIX} to force the team, or /${COMMAND} ${VIEW_ARGUMENT} to open the team view.`,
+    `Run /${COMMAND} <task> for a plan and token estimate, start a prompt with ${FORCE_PREFIX} to run every agent, or /${COMMAND} ${VIEW_ARGUMENT} to open the team view.`,
   ].join('\n')
 }
 
 function dryRunText(task: string, options: PluginOptions): string {
-  const { classification, estimate: planned } = planFor(task, options)
   const isTeam =
     teamPromptFor({ text: task, originKind: 'composer', hasCommand: false }, options) !==
     undefined
-  const verdict = isTeam
-    ? 'The team would run.'
-    : `The team would not run (start the prompt with ${FORCE_PREFIX} to force it). ` +
-      'Estimate if it did:'
+  const { text, isForced } = parseForced(task)
 
-  return `${verdict}\nSize: ${classification.size}\n\n${tableOf(planned)}`
+  // "team:" alone has no task to run, so there is no plan to show.
+  if (text === '') {
+    return `Nothing to plan: add a task after ${FORCE_PREFIX}.`
+  }
+
+  // A task that would not run on its own is shown as `team:` would run it: in full.
+  const { classification, selection, estimate: planned } = planFor(
+    text,
+    options,
+    isForced || !isTeam,
+  )
+  const verdict = isForced
+    ? `team: runs every agent (${selection.roles.length}).`
+    : isTeam
+    ? `The team would run, with the ${selection.roles.length} agents the task needs.`
+    : `The team would not run on its own (start the prompt with ${FORCE_PREFIX} to force it, ` +
+      'with every agent). Estimate if it did:'
+  const skipped = selection.skipped.map(({ role, reason }) => `  ${role.title}: ${reason}`)
+  const skippedText = skipped.length === 0 ? '' : `\nLeft out:\n${skipped.join('\n')}\n`
+
+  return `${verdict}\nSize: ${classification.size}\n${skippedText}\n${tableOf(planned)}`
 }
 
 const BOARD: PaneView = { mode: 'board' }
@@ -99,10 +122,24 @@ type TeamViewHandle = {
    * state; undefined until first read from the run (after a reload too).
    */
   needing: ReadonlySet<string> | undefined
+  /** Agent reports seen, so a list read before a report is not applied after it. */
+  reports: number
+  /**
+   * Turns of the coordinator that ended while the final phase was part run and
+   * no agent worked: it has stopped short of the rest of the plan.
+   */
+  idleTurns: number
 }
 
 function newHandle(): TeamViewHandle {
-  return { poll: undefined, hasFinalStatus: false, look: undefined, needing: undefined }
+  return {
+    poll: undefined,
+    hasFinalStatus: false,
+    look: undefined,
+    needing: undefined,
+    reports: 0,
+    idleTurns: 0,
+  }
 }
 
 /** The agents waiting for the person, from the handle, else read once from the run. */
@@ -191,7 +228,9 @@ async function showStatus(
     const look = await lookOf($, handle)
     const mascot = miniMascotOf(mascotStateOf(run), 0, look.isAscii)
 
-    $.ui.status(`${mascot} ${statusLineOf(run)}`)
+    const line = `${mascot} ${statusLineOf(run)}`
+
+    $.ui.status(look.isAscii ? asciiOf(line) : line)
   }
 }
 
@@ -228,6 +267,53 @@ async function clearNeeds($: EngineInterface, handle: TeamViewHandle, agentId: s
   await showStatus($, handle)
 }
 
+/** `$.agent.list()`, or nothing when the engine will not answer: a failure is logged, never thrown into a hook. */
+async function listedOf($: EngineInterface) {
+  try {
+    return await $.agent.list()
+  } catch (error: unknown) {
+    $.ui.log(`${PLUGIN}: could not read the team: ${messageOf(error)}`)
+
+    return []
+  }
+}
+
+/** Whether the run has stopped short: a coordinator turn ended with the final phase part run and no agent working. */
+async function isStaleRun($: EngineInterface, handle: TeamViewHandle): Promise<boolean> {
+  try {
+    return handle.idleTurns > 0 && isRunActive(await read($, runAtom))
+  } catch (error: unknown) {
+    $.ui.log(`${PLUGIN}: team view: ${messageOf(error)}`)
+
+    return false
+  }
+}
+
+/**
+ * The agents of earlier runs, when a run is still active in the persisted
+ * state: what a reload forgot. Undefined where no run is going, or when the
+ * state or the list cannot be read (logged: the hook goes on without).
+ */
+async function earlierOfActiveRun($: EngineInterface): Promise<ReadonlySet<string> | undefined> {
+  try {
+    const run = await read($, runAtom)
+
+    if (!isRunActive(run)) {
+      return undefined
+    }
+
+    const ours = new Set(run.agents.map(agent => agent.id))
+
+    return new Set(
+      [...withTeam(new Map(), await listedOf($)).keys()].filter(id => !ours.has(id)),
+    )
+  } catch (error: unknown) {
+    $.ui.log(`${PLUGIN}: team view: ${messageOf(error)}`)
+
+    return undefined
+  }
+}
+
 /** Runs the team view's part of a hook; a failure is logged, never thrown into the hook. */
 async function guarded($: EngineInterface, work: () => Promise<void>): Promise<void> {
   try {
@@ -237,11 +323,33 @@ async function guarded($: EngineInterface, work: () => Promise<void>): Promise<v
   }
 }
 
-/** Reads the team's agents into the run: their status, progress and tokens. */
-async function snapshot($: EngineInterface): Promise<void> {
-  const [listed, now] = await Promise.all([$.agent.list(), $.clock.now()])
+/**
+ * Reads the team's agents into the run: their status, progress and tokens. A
+ * list read before an agent's report, and applied after it, could undo a
+ * pause the report recorded, so a read that a report overtook is dropped.
+ */
+async function snapshot($: EngineInterface, handle: TeamViewHandle): Promise<boolean> {
+  const reportsBefore = handle.reports
+  let listed: Awaited<ReturnType<typeof $.agent.list>>
+  let now: number
+
+  // A list that cannot be read leaves the run as it is: the run's own state
+  // decides whether it has ended, so an outage must not stop it ending.
+  try {
+    ;[listed, now] = await Promise.all([$.agent.list(), $.clock.now()])
+  } catch (error: unknown) {
+    $.ui.log(`${PLUGIN}: team view: could not read the agents: ${messageOf(error)}`)
+
+    return false
+  }
+
+  if (handle.reports !== reportsBefore) {
+    return false
+  }
 
   await update($, runAtom, run => (isRunActive(run) ? withSnapshot(run, listed, now) : run))
+
+  return true
 }
 
 function stopPoll(handle: TeamViewHandle): void {
@@ -263,7 +371,7 @@ async function tick($: EngineInterface, handle: TeamViewHandle): Promise<void> {
     return
   }
 
-  await snapshot($)
+  await snapshot($, handle)
   await showStatus($, handle)
 }
 
@@ -286,7 +394,12 @@ function ensurePoll($: EngineInterface, handle: TeamViewHandle): void {
 /** Ends the run: a last read of the agents, the end stamped, the summary shown. */
 async function endRun($: EngineInterface, handle: TeamViewHandle): Promise<void> {
   stopPoll(handle)
-  await snapshot($)
+
+  // The poll is stopped: a read a report overtook is tried once more, so the
+  // summary has the last agent's tokens.
+  if (!(await snapshot($, handle))) {
+    await snapshot($, handle)
+  }
 
   const now = await $.clock.now()
   await update($, runAtom, run => (isRunActive(run) ? withEnd(run, now) : run))
@@ -295,10 +408,11 @@ async function endRun($: EngineInterface, handle: TeamViewHandle): Promise<void>
 }
 
 /**
- * Ends the run once its plan has run to its end (isPlanDone: the sign-off has
- * an agent and none works; the run holds each agent's status, so this holds
- * after a reload and once the agents have left `$.agent.list()`), or when the
- * person stopped the turn before any agent ran. A turn that ends between
+ * Ends the run once its plan has run to its end (isPlanDone: every role of the
+ * final phase has an agent and none works; the run holds each agent's status,
+ * so this holds after a reload and once the agents have left
+ * `$.agent.list()`), or when the person stopped the turn and no agent works or
+ * is paused. A turn that ends between
  * phases leaves the run open: the coordinator may work across several turns.
  * Otherwise keeps the poll going.
  *
@@ -321,13 +435,29 @@ async function closeRunIfSettled(
     return true
   }
 
-  await snapshot($)
+  await snapshot($, handle)
 
   const run = await read($, runAtom)
-  // A turn the person stopped before any agent spawned leaves nothing to wait for.
-  const isAbandoned = isRunActive(run) && run.agents.length === 0 && isAborted
+  // A turn the person stopped, with no agent running, leaves nothing to wait
+  // for: not before any agent spawned, nor between phases. A paused agent does
+  // not hold it: stopping the turn is how a pause read wrongly is let go.
+  const isAbandoned =
+    isRunActive(run) &&
+    isAborted &&
+    !isRunning(run)
 
   if (isRunActive(run) && (isPlanDone(run) || isAbandoned)) {
+    await endRun($, handle)
+
+    return true
+  }
+
+  // The coordinator stopped with part of the final phase unrun and nothing
+  // working: once is a turn between spawns, twice is a role it left out.
+  handle.idleTurns =
+    isRunActive(run) && isFinalPhasePartRun(run) && !isWorking(run) ? handle.idleTurns + 1 : 0
+
+  if (handle.idleTurns >= MAX_IDLE_TURNS) {
     await endRun($, handle)
 
     return true
@@ -369,6 +499,7 @@ async function beginRun(
       await update($, runAtom, () => startRun(now, team.phases, team.estimate))
       await update($, viewAtom, () => BOARD)
       handle.needing = new Set()
+      handle.idleTurns = 0
     }
 
     ensurePoll($, handle)
@@ -380,7 +511,7 @@ async function beginRun(
 }
 
 /**
- * Registers the orchestrator: the six role agents and `/orchestrate` at
+ * Registers the orchestrator: the seven role agents and `/orchestrate` at
  * session start, a heavy coding prompt answered with a team plan and token
  * estimate for the model to follow, a team view pane that follows the run, and
  * a line of actual usage afterwards.
@@ -417,11 +548,15 @@ export function register(on: On, options: PluginOptions): void {
       }
     }
 
-    await $.command.register({
-      name: COMMAND,
-      description: 'Show the agent team, a plan and token estimate for a task, or the team view',
-      argumentHint: `[task | ${VIEW_ARGUMENT}]`,
-    })
+    try {
+      await $.command.register({
+        name: COMMAND,
+        description: 'Show the agent team, a plan and token estimate for a task, or the team view',
+        argumentHint: `[task | ${VIEW_ARGUMENT}]`,
+      })
+    } catch (error: unknown) {
+      $.ui.log(`${PLUGIN}: could not register /${COMMAND}: ${messageOf(error)}`)
+    }
 
     return next(e)
   })
@@ -453,12 +588,27 @@ export function register(on: On, options: PluginOptions): void {
       return next(e)
     }
 
-    // A run still going keeps its ledger: a prompt typed mid-turn joins it.
-    const wasRunning = isTeamRunning
+    // A run still going keeps its ledger: a prompt typed mid-turn joins it. A
+    // run that has stopped short (see isStaleRun) is over: this prompt starts
+    // a new one.
+    const isStale = isTeamRunning && (await isStaleRun($, handle))
+
+    if (isStale) {
+      await guarded($, () => endRun($, handle))
+
+      // The run that stopped short is over: its usage is logged before the new run's.
+      const line = actualsLine([...ledger.values()])
+
+      if (line !== undefined) {
+        $.ui.log(line)
+      }
+    }
+
+    const wasRunning = isTeamRunning && !isStale
     const priorEarlier = earlier
 
     if (!wasRunning) {
-      earlier = new Set(withTeam(new Map(), await $.agent.list()).keys())
+      earlier = new Set(withTeam(new Map(), await listedOf($)).keys())
       ledger = new Map()
     }
 
@@ -495,14 +645,31 @@ export function register(on: On, options: PluginOptions): void {
     const { agentId, model } = result
 
     if (roleOf(e.subagentType) !== undefined) {
+      handle.idleTurns = 0
+
       await guarded($, async () => {
         const now = await $.clock.now()
 
+        const spawn = { id: agentId, type: e.subagentType, model, brief: e.prompt, now }
+        const role = roleOf(e.subagentType) ?? ''
+
+        // A run that ended too soon (the coordinator paused between spawns, or
+        // the person stopped a turn) takes the agent of its plan that comes late.
+        const ended = await read($, runAtom)
+        const isReopened = isReopenedBy(ended, role, now)
+
+        if (isReopened && ended !== null) {
+          // The usage of what ran before is already logged: the next line
+          // counts the agents since.
+          isTeamRunning = true
+          ledger = new Map()
+          earlier = new Set([...earlier, ...ended.agents.map(agent => agent.id)])
+        }
+
         await update($, runAtom, run =>
-          isRunActive(run)
-            ? withSpawn(run, { id: agentId, type: e.subagentType, model, brief: e.prompt, now })
-            : run,
+          run === null ? run : isReopened ? withSpawn(withReopen(run), spawn) : isRunActive(run) ? withSpawn(run, spawn) : run,
         )
+        handle.hasFinalStatus = false
         ensurePoll($, handle)
         await showStatus($, handle)
       })
@@ -513,8 +680,20 @@ export function register(on: On, options: PluginOptions): void {
 
   // A finished agent leaves $.agent.list() soon, so its usage is kept as it reports.
   on('agent.report', async ($, e, next) => {
+    // Counted before anything is awaited: a list read already under way is stale.
+    handle.reports += 1
+
+    // The closure forgets a run across a reload, the persisted run does not:
+    // a run still active is taken up as the one going.
+    const revivedAtReport = isTeamRunning ? undefined : await earlierOfActiveRun($)
+
+    if (revivedAtReport !== undefined) {
+      isTeamRunning = true
+      earlier = revivedAtReport
+    }
+
     if (isTeamRunning) {
-      ledger = withTeam(ledger, await $.agent.list(), earlier)
+      ledger = withTeam(ledger, await listedOf($), earlier)
     }
 
     if (roleOf(e.subagentType) !== undefined) {
@@ -543,8 +722,15 @@ export function register(on: On, options: PluginOptions): void {
 
     let teamState: 'none' | 'busy' | 'done' = 'none'
 
+    const revivedAtTurn = isTeamRunning ? undefined : await earlierOfActiveRun($)
+
+    if (revivedAtTurn !== undefined) {
+      isTeamRunning = true
+      earlier = revivedAtTurn
+    }
+
     if (isTeamRunning) {
-      const agents = (await $.agent.list()).filter(one => !earlier.has(one.id))
+      const agents = (await listedOf($)).filter(one => !earlier.has(one.id))
       teamState = teamStateOf(agents)
       ledger = withTeam(ledger, agents)
     }
@@ -559,18 +745,20 @@ export function register(on: On, options: PluginOptions): void {
       $.ui.log(`${PLUGIN}: team view: ${messageOf(error)}`)
     }
 
-    const line =
-      isTeamRunning && (isOver ?? teamState === 'done')
-        ? actualsLine([...ledger.values()])
-        : undefined
-
     // A background agent outlives the turn that started it, and a reply that
     // asks a question spawns none yet: keep waiting until the team has run
-    // to its end, then report once.
-    if (line !== undefined) {
-      $.ui.log(line)
+    // to its end, then report once. A run that ends with no agent has no line,
+    // but it is over all the same: the next prompt starts clean.
+    if (isTeamRunning && (isOver ?? teamState === 'done')) {
+      const line = actualsLine([...ledger.values()])
+
+      if (line !== undefined) {
+        $.ui.log(line)
+      }
+
       isTeamRunning = false
       ledger = new Map()
+      earlier = new Set()
     }
 
     return answer

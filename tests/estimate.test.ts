@@ -58,3 +58,24 @@ describe('estimate', () => {
     expect(tokensOfText('')).toBe(0)
   })
 })
+
+describe('estimate: the CTO\'s passes', () => {
+  test('charges the CTO one pass, not two, when there is no design to review', () => {
+    const models = new Map(ROLES.map(role => [role.key as string, role.defaultModel]))
+    const cto = (roles: typeof ROLES) =>
+      estimate(roles, models, 'medium', 0).rows.find(row => row.role.key === 'cto')?.totalTokens ?? 0
+    const withDesign = cto(ROLES)
+    const withoutDesign = cto(ROLES.filter(role => role.key !== 'solutions-architect'))
+
+    expect(withDesign).toBe(34_000)
+    expect(withoutDesign).toBe(17_000)
+  })
+
+  test('leaves every other role alone', () => {
+    const models = new Map(ROLES.map(role => [role.key as string, role.defaultModel]))
+    const qa = (roles: typeof ROLES) =>
+      estimate(roles, models, 'medium', 0).rows.find(row => row.role.key === 'qa-engineer')?.totalTokens
+
+    expect(qa(ROLES.filter(role => role.key !== 'solutions-architect'))).toBe(qa(ROLES))
+  })
+})

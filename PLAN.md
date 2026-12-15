@@ -34,14 +34,19 @@ One mod that reads every prompt and decides how much machinery it needs:
 | 6 | Code Reviewer | `orchestrator:code-reviewer` | Sonnet / 3rd party | Read, Write, Edit, Bash, Grep, Glob | Reviews the diff as an outside reader, fixes real defects with minimal edits, suggests the rest |
 | 7 | CTO (sign-off) | `orchestrator:cto` | Opus | Read, Grep, Glob | Final review of the diff, the QA report and the code review |
 
-4a and 4b run in parallel. A task that is clearly one-sided (only UI, or
-only API/database) drops the engineer it does not need; a task naming neither
-keeps both.
+4a and 4b run in parallel. In `auto` mode the roles are selected per task
+(`hooks/select.ts`, local, no model call): an engineer per side of the stack
+the task touches (a task naming neither keeps both); Product Expert only for a
+non-small feature, not a fix or refactor; Solutions Architect unless the task
+is a small one-sided change or a non-large fix; CTO for a large or risky task;
+QA unless the person asks for no tests; Code Reviewer unless the task is small
+and not risky. No architect means no CTO design review. A `team:` prompt always
+runs all seven.
 
 ## Flow
 
 ```
-prompt ──► prompt.submit hook ──► classify (local, free, no model call)
+prompt ──► prompt.submit hook ──► classify + select roles (local, free, no model call)
                                     │
              not heavy coding ──────┼──► pass through unchanged
                                     │
@@ -49,7 +54,7 @@ prompt ──► prompt.submit hook ──► classify (local, free, no model ca
                                           │
                                           ▼
                     main model (coordinator) spawns, phase by phase:
-                    Product ─► Architect ─► CTO review ─► FE ∥ BE ─► QA ─► CTO sign-off
+                    Product ─► Architect ─► CTO review ─► FE ∥ BE ─► QA ─► Code review ─► CTO sign-off
                                           │
                                           ▼
                     turn.complete: log actual tokens per agent vs. estimate
@@ -91,12 +96,15 @@ re-sends its context, and much of it is cache reads.
 | Frontend Engineer | Sonnet / 3p | 60k | 12k |
 | Backend Engineer | Sonnet / 3p | 60k | 12k |
 | QA Engineer | Sonnet / 3p | 45k | 8k |
+| Code Reviewer | Sonnet / 3p | 40k | 6k |
 | Coordinator (main thread) | session's | 6k + 1.5k per agent | (in) |
-| **Medium total** | | **~245k** | **~44k** |
+| **Medium total** | | **~287k** | **~50k** |
 
-The total is **~340k tokens** for a medium full-stack task, shown as a range of
-0.6× to 1.8× (**~175k–520k**), because agent loops vary widely. Small is
-~150k, large ~700k. The prompt's own length is added to every agent's input.
+The total is **~337k tokens** for a medium full-stack task with all seven roles,
+shown as a range of 0.6× to 1.8× (**~202k–606k**), because agent loops vary
+widely. Small is ~177k, large ~817k. The prompt's own length is added to every
+agent's input. The CTO's row covers its two passes: with no architect there is no
+design to review, so it counts once (halved).
 
 Where it shows:
 
@@ -110,7 +118,7 @@ Where it shows:
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `mode` | `auto` | `auto`: heavy coding prompts get the team. `manual`: only prompts starting with `team:` |
+| `mode` | `auto` | `auto`: heavy coding prompts get the agents the task needs. `manual`: only prompts starting with `team:` (all seven) |
 | `productModel` | `opus` | Alias or model-router id |
 | `architectModel` | `sonnet` | Alias or model-router id |
 | `ctoModel` | `opus` | Alias or model-router id (design review and sign-off) |
@@ -129,20 +137,21 @@ Product Expert and CTO, Sonnet for the rest).
 | `.claude-plugin/plugin.json` | manifest + options *(written)* |
 | `hooks/hooks.json` | names `register.ts` *(written)* |
 | `hooks/limits.ts` | named constants *(written)* |
-| `hooks/classify.ts` | `classify(text)` → `{ isHeavyCoding, areas, size }` |
+| `hooks/classify.ts` | `classify(text)` → `{ isHeavyCoding, areas, isSided, size }` |
+| `hooks/select.ts` | `selectRoles(text, classification)` → the roles a task needs and the ones left out, with reasons; `fullTeam()` for `team:` |
 | `hooks/roles.ts` | the seven role specs: prompt, tools, model, token base |
 | `hooks/estimate.ts` | `estimate(roles, size, promptTokens)` → rows, total, range |
 | `hooks/plan.ts` | the markdown table, toast line, the coordinator's hidden instructions, and the phases (`phasesOf`) both the plan and the team view read |
 | `hooks/register.ts` | `session.start` (register agents and `/orchestrate`), `prompt.submit`, `command.run`, `agent.spawn`, `agent.report`, `turn.complete`, and the team view's `ui.render` and `ui.key`; the run's atoms and the helpers that take `$` sit here because a hook module's scan reads an atom only where it is declared |
 | `hooks/team-state.ts` | the team view's run as pure reducers: spawn, report, snapshot, needs you, end, upcoming roles, phase states, status line |
 | `hooks/pane-keys.ts` | `viewAfterKey`: j/k, arrows, Enter and Esc as a pure step of the pane's view |
-| `hooks/sparkline.ts`, `hooks/format.ts` | the token sparkline, durations and column fitting |
+| `hooks/sparkline.ts`, `hooks/format.ts` | the token sparkline, durations, cell-width column fitting and the ASCII stand-ins |
 | `hooks/palette.ts` | role colours for dark and light terminals, theme keys for states, `NO_COLOR` and scheme detection |
 | `hooks/mascot.ts` | Maestro: poses, baton frames, its state from the run, and its caption |
 | `hooks/token-bar.ts` | the token bar, stacked by role and set against the estimate |
 | `hooks/views/team-pane.tsx` | the pane: board, agent details, empty state |
 | `types/index.d.ts` | the shape of the run and the pane's view, and the `orchestrator.run` and `orchestrator.view` state keys |
-| `tests/*.test.ts(x)` | classify, estimate, plan, register, team state, pane keys, pane, sparkline, format (via `claude plugin test`) |
+| `tests/*.test.ts(x)` | classify, select, estimate, plan, register, team state, pane keys, pane, sparkline, format (via `claude plugin test`) |
 | `README.md` | setup, options, third-party models via model-router |
 
 All pure logic (classify, estimate, plan) is immutable and unit-tested;

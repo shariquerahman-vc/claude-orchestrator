@@ -13,12 +13,15 @@ import {
   statusLineOf,
   isNeeding,
   isPlanDone,
+  isReopenedBy,
+  isWorking,
   limitOf,
   tokensOf,
   upcomingOf,
   withEnd,
   withNeeds,
   withoutNeeds,
+  withReopen,
   withReport,
   withSnapshot,
   withSpawn,
@@ -390,5 +393,158 @@ describe('usage limits', () => {
 
     run = withReport(spawn(run, 'late', 'qa-engineer'), { id: 'late', status: 'failed', text: LIMIT_TEXT, now: 9 })
     expect(isPlanDone(run)).toBe(false)
+  })
+})
+
+describe('limits and the end of the plan: edge cases', () => {
+  test('does not read a failure that only mentions a rate limit as a limit', () => {
+    expect(limitOf('The rate limit tests failed: 3 of 12 assertions')).toBeUndefined()
+    expect(limitOf('Added rate limiting middleware; quota checks still fail')).toBeUndefined()
+    expect(limitOf('API Error: 429 Too Many Requests')).toBe('usage limit')
+    expect(limitOf('You have hit your usage limit · resets 9pm')).toBe('usage limit · resets 9pm')
+  })
+
+  test('is not over until every role of the final phase has an agent', () => {
+    const run = startRun(1_000, [{ title: 'Implement', roles: ['frontend-engineer', 'backend-engineer'] }], ESTIMATE)
+    const one = done(spawn(run, 'a', 'frontend-engineer'), 'a')
+
+    expect(isPlanDone(one)).toBe(false)
+    expect(isPlanDone(done(spawn(one, 'b', 'backend-engineer'), 'b'))).toBe(true)
+  })
+})
+
+describe('limitOf: the wording real errors use', () => {
+  test('reads each form of a limit error', () => {
+    for (const text of [
+      'Claude usage limit reached|1700000000',
+      'API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}',
+      'API Error: Request rejected (429)',
+      'Request failed with status code 429',
+      'anthropic.RateLimitError: Error code: 429',
+      'HTTP 429',
+      'Rate limit reached for requests',
+      'rate limit exceeded',
+      'You have hit your limit',
+      'You exceeded your current quota',
+      'Quota exceeded',
+      'Your credit balance is too low',
+      'insufficient credits',
+    ]) {
+      expect(limitOf(text)).toBeDefined()
+    }
+  })
+
+  test('does not read a number or a topic as a limit', () => {
+    for (const text of [
+      'See line 429 of server.ts',
+      'The rate limit tests failed',
+      'Implemented rate limiting; the quota checks still fail',
+      'Port 4290 is busy',
+    ]) {
+      expect(limitOf(text)).toBeUndefined()
+    }
+  })
+})
+
+describe('review fixes: limits, retries and reopening', () => {
+  const paused = (run: TeamRun, id: string) =>
+    withReport(run, { id, status: 'failed', text: LIMIT_TEXT, now: 5 })
+
+  test('a failure that only mentions a limit stays a failure', () => {
+    for (const text of [
+      'Review blocked: the diff adds a rate limit exceeded handler; build failed',
+      'The usage limit tests failed: expected 3, got 4',
+      'Fixed the weekly limit setting but the build failed',
+      'Tests failed: the quota exceeded handler returns 500 instead of 429.',
+      'FAIL src/limits.test.ts returns (429) when over the limit',
+      'Status 429 returned by the mock; assertion failed',
+      'Failed: the billing test "out of credits" case throws.',
+      '3 tests failing: insufficient credits path',
+      'The daily limit reached banner is not shown',
+      'Test failed: status code 429 expected',
+      'Done. Failed to run: error: rate limit exceeded is now handled',
+      'Error: 429 lines changed',
+    ]) {
+      expect(limitOf(text)).toBeUndefined()
+    }
+
+    expect(limitOf('Error: rate limit exceeded')).toBe('usage limit')
+    expect(limitOf(LIMIT_TEXT)).toBe('usage limit · resets Dec 12 at 10:30pm')
+    expect(limitOf('You have reached your specified API usage limits.')).toBe('usage limit')
+    expect(limitOf('Out of extra usage · resets 4pm')).toBe('usage limit · resets 4pm')
+    expect(limitOf('usage limit reached ∙ resets 3am ∙ x')).toBe('usage limit · resets 3am')
+    expect(limitOf('{"status":429,"error":"rate_limit_error"}')).toBe('usage limit')
+  })
+
+  test('keeps what it keeps of a reset time short, and free of control characters', () => {
+    const text = `You have hit your usage limit · resets ${'x'.repeat(500)}`
+    const evil = limitOf('usage limit reached, resets \x1b]0;pwned\x07 9pm')
+
+    expect(limitOf(text)?.length).toBeLessThanOrEqual('usage limit · resets '.length + 60)
+    expect(evil ?? '').not.toContain('\x1b')
+  })
+
+  test('reads a long report in bounded time', () => {
+    const started = Date.now()
+
+    limitOf(`usage limit resets ${' '.repeat(200_000)}x`)
+    limitOf('hit your '.repeat(100_000))
+
+    expect(Date.now() - started).toBeLessThan(500)
+  })
+
+  test('reads a limit from the start of a report, not from a mention far down', () => {
+    expect(limitOf(`${'x'.repeat(3_000)} usage limit reached`)).toBeUndefined()
+    expect(limitOf(`usage limit reached ${'x'.repeat(3_000)}`)).toBe('usage limit')
+  })
+
+  test('a paused agent that a retry has replaced waits for nobody', () => {
+    let run = paused(spawn(fresh(), 'a1', 'frontend-engineer'), 'a1')
+    expect(isWorking(run)).toBe(true)
+
+    run = done(spawn(run, 'a3', 'frontend-engineer'), 'a3')
+    expect(isWorking(run)).toBe(false)
+  })
+
+  test('a paused agent of another role still holds the run', () => {
+    let run = paused(spawn(fresh(), 'a1', 'frontend-engineer'), 'a1')
+    run = done(spawn(run, 'a2', 'backend-engineer'), 'a2')
+
+    expect(isWorking(run)).toBe(true)
+  })
+
+  test('strips terminal escapes from a label, a brief and a report when they are recorded', () => {
+    const run = withSpawn(fresh(), {
+      id: 'a',
+      type: 'orchestrator:cto',
+      model: 'opus',
+      brief: 'brief\x1b[2Jx',
+      now: 1,
+    })
+    const listed = withSnapshot(run, [{ id: 'a', status: 'running', label: 'Review\x1b]0;pwned\x07 it' }], 2)
+    const reported = withReport(listed, { id: 'a', status: 'completed', text: 'ok\x1b[31m red', now: 3 })
+
+    expect(reported.agents[0]).toMatchObject({ brief: 'briefx', label: 'Review it', report: 'ok red' })
+  })
+
+  test('a run that ended with a phase unrun is reopened by a role of that phase, soon after, and by no other', () => {
+    const roles = ['product-expert', 'solutions-architect', 'cto', 'frontend-engineer', 'qa-engineer']
+    const run = withEnd(roles.reduce((r, role, i) => done(spawn(r, `x${i}`, role), `x${i}`), fresh()), 9_999)
+
+    expect(isReopenedBy(run, 'cto', 10_000)).toBe(true)
+    expect(isReopenedBy(run, 'backend-engineer', 10_000)).toBe(true)
+    expect(isReopenedBy(run, 'product-expert', 10_000)).toBe(false)
+    expect(isReopenedBy(run, 'general-purpose', 10_000)).toBe(false)
+    expect(isReopenedBy(null, 'cto', 10_000)).toBe(false)
+    expect(isReopenedBy(run, 'cto', 9_999 + 31 * 60_000)).toBe(false)
+    expect(isRunActive(withReopen(run))).toBe(true)
+  })
+})
+
+describe('withNeeds: what it keeps of a tool name', () => {
+  test('strips escapes and collapses whitespace in what an agent waits for', () => {
+    const run = withNeeds(spawn(fresh(), 'a', 'cto'), 'a', 'Bash\x1b[2J\nrm\u202e  -rf')
+
+    expect(run.agents[0]?.needs).toBe('Bash rm -rf')
   })
 })

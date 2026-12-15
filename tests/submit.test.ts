@@ -73,4 +73,52 @@ describe('teamPromptFor', () => {
     expect(teamPromptFor(typed('TEAM:   '), {})).toBeUndefined()
     expect(teamPromptFor(typed('team:'), { mode: 'manual' })).toBeUndefined()
   })
+
+  test('an automatic team runs only the agents a small fix needs', () => {
+    const task = 'Fix the wrong total returned by the invoice api endpoint on the server'
+    const team = teamPromptFor(typed(task), {})
+
+    expect(team?.summary).toMatch(/^Orchestrator: 2 agents/)
+    expect(team?.instructions).toContain('Not needed for this task, so do not run them')
+    expect(team?.instructions).toContain('orchestrator:product-expert (')
+    expect(team?.instructions).toContain('1. orchestrator:backend-engineer')
+    expect(team?.phases.map(phase => phase.title)).toEqual(['Implement', 'QA'])
+  })
+
+  test('"team:" always runs every agent, even for a task that needs few', () => {
+    const task = 'Fix the wrong total returned by the invoice api endpoint on the server'
+    const team = teamPromptFor(typed(`team: ${task}`), {})
+
+    expect(team?.summary).toMatch(/^Orchestrator: 7 agents/)
+    expect(team?.instructions).toContain('orchestrator:frontend-engineer + orchestrator:backend-engineer')
+    expect(team?.instructions).toContain('asked for the full team')
+    expect(team?.instructions).not.toContain('Not needed for this task')
+  })
+
+  test('"team:" runs every agent in manual mode too', () => {
+    const team = teamPromptFor(
+      typed('team: Create a responsive dashboard page component with a settings form'),
+      { mode: 'manual' },
+    )
+
+    expect(team?.summary).toMatch(/^Orchestrator: 7 agents/)
+  })
+})
+
+describe('teamPromptFor: what the toast says', () => {
+  test('names the agents a small task leaves out', () => {
+    const team = teamPromptFor(
+      typed('Fix the wrong total returned by the invoice api endpoint on the server'),
+      {},
+    )
+
+    expect(team?.summary).toContain('left out:')
+  })
+
+  test('says nothing is left out for a forced team', () => {
+    const team = teamPromptFor(typed('team: Fix the wrong total returned by the invoice api endpoint'), {})
+
+    expect(team?.summary).toMatch(/^Orchestrator: 7 agents/)
+    expect(team?.summary).not.toContain('left out')
+  })
 })

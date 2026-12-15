@@ -14,8 +14,8 @@ In Claude Code:
 Restart Claude Code, then:
 
 - `/orchestrate` lists the team and the model each role runs on;
-- `/orchestrate <task>` shows the plan and token estimate for a task, free;
-- start a prompt with `team:` to run the team, or let `mode: auto` do it for a
+- `/orchestrate <task>` shows the plan, the agents it needs and the token estimate for a task, free;
+- start a prompt with `team:` to run every agent, or let `mode: auto` do it for a
   prompt that reads as heavy coding work.
 
 Options (`mode` and each role's model) are set with
@@ -33,8 +33,48 @@ To update: `claude plugin update orchestrator@orchestrator`.
 | 7 | `orchestrator:cto` (signs off the work) | Opus |
 
 The main session coordinates: it spawns each phase with the Agent tool and
-writes self-contained briefs, since agents do not see the conversation. A task
-that is clearly UI-only or API-only drops the engineer it does not need.
+writes self-contained briefs, since agents do not see the conversation.
+
+### Which agents run
+
+A prompt the router picks up (`mode: auto`) gets only the agents it needs, chosen
+by the same local check, with no model call:
+
+| Role | Left out when |
+| --- | --- |
+| Product Expert | the task is a fix or a refactor (behaviour already specified; a rewrite "from scratch" is not one), or small |
+| Solutions Architect | a fix that is not large and runs one engineer, or a small task that names at most one side of the stack; two engineers always get a design to agree on |
+| CTO | the task is neither large nor risky (auth, passwords, tokens, sessions, uploads, payments, migrations, security, ...) |
+| Frontend / Backend Engineer | the task does not touch that side; a task that names no side gets one engineer (Backend); one always remains |
+| QA Engineer | you ask for no tests ("without tests", "skip the tests", "do not write tests"); "do not skip the tests" keeps it |
+| Code Reviewer | the task is small and not risky |
+
+With no architect there is no design for the CTO to review, so that phase goes
+too. The plan tells the coordinator which agents to leave out and why, and
+`/orchestrate <task>` shows the same list under **Left out** for a task the
+router would run on its own, and the full team, with no list, for one it would
+not. The toast at the start of a run names the agents left out too.
+
+A fix or a refactor is read from how the prompt opens ("fix the ...", "refactor
+..."), not from a word anywhere in it: "build a bug tracker" is a feature, and
+"build X and refactor Y" too. "Fix the ... bug" in mid-prompt counts only when
+the task adds no new work: a build verb that starts a clause ("fix the bug and
+add an endpoint", "fix the layout, then build a module") makes it a feature,
+while a verb inside the bug's description ("when users add an item") does not.
+A negation is read as an instruction, not a description: "has no tests yet, add
+them" and "make sure no tests break" keep QA; "without tests" or "no tests
+needed" ends it. A prompt that names no side of the stack gets one engineer
+(Backend); UI words such as toggle, navbar, sidebar, menu or theme count as
+the frontend.
+
+A prompt that starts with `team:` is the opposite: it **always runs all seven
+agents**, whatever the task.
+
+> **Third-party models get real tools.** The engineers, QA and the Code Reviewer
+> have Bash, Write and Edit. Pointing one at a router model (`frontendModel`,
+> `reviewerModel`, ...) sends your code, and anything in the diff or repo that
+> is written to steer a model, to that provider with a shell. Permission
+> prompts are the only guard; use models you trust.
 
 > **The main session's model is yours.** A mod has no way to change it; use
 > `/model`. The orchestrator chooses models for the agents it spawns.
@@ -46,12 +86,13 @@ coding work when it has at least 8 words, a build verb as a whole word
 (`implement`, `build`, `refactor`, `fix`, ... and their endings, so "address"
 is not "add") and at least 2 distinct code nouns (`api`, `component`, `schema`,
 ...). A prompt that starts as a question or a request to explain ("how does...",
-"why...", "can you explain..."), a trivial edit (typo, rename, formatting), a
+"why...", "can you explain..."), a trivial edit (fixing a typo, or opening with
+rename or formatting), a
 short prompt, a slash command, and a prompt from another plugin or a
 notification are left alone. `team:` with nothing after it does nothing.
 
 A heavy prompt gets a hidden plan attached for the model, and a toast such as
-`Orchestrator: 7 agents · ~337k tokens (202k–606k)`.
+`Orchestrator: 7 agents · ~337k tokens (202k–606k)` for the full team; a task that needs fewer agents shows fewer, and a smaller estimate.
 
 ## Team view
 
@@ -86,19 +127,27 @@ run's status and an **Open team view** button.
 When the account hits a usage or rate limit, the agents it stops are shown as
 **paused** (`‖`), with when the limit resets, not as failed. Maestro rests
 `(-_-)z`, the run stays open, and the coordinator is told to start no other
-agent and to resume the paused ones after the reset. The status line reads `Orchestrator · phase 4/6 · 2 running · 143k tok`
-during the run and a summary after it, until your next prompt.
+agent and to resume the paused ones after the reset. The status line reads `Orchestrator · phase 4/7 · 2 running · 143k tok`
+(the phase count is that of the run's own plan: 7 for a full team, fewer when
+agents are left out) during the run and a summary after it, until your next
+prompt.
 
 `/orchestrate view` opens the pane again, for example after you closed it or
 to see the last run. The pane keeps one run: a new team run replaces it.
 
-A run ends when its last phase, the CTO's sign-off, has finished, or when you
-stop the turn before any agent starts. The coordinator may work across several
-turns: between phases the run stays open and Maestro waits for the next one.
+A run ends when its last phase has finished (the CTO's sign-off in a full team),
+or when you stop the turn and no agent is running (a paused one does not hold it, so a pause read wrongly can be let go). It also ends when the
+coordinator stops twice with the final phase only part run and nothing working
+(a role it left out); a new team prompt then starts a fresh run, and a role of
+that plan that still turns up within half an hour (an earlier phase too) reopens the run. A paused agent counts as
+working, so the run waits for it, unless a newer agent of the same role has
+taken its place. The coordinator may work across several turns: between
+phases the run stays open and Maestro waits for the next one.
 
 ## Token estimate
 
-Each role has a base cost for a medium task, scaled by size (small x0.5,
+Each role has a base cost for a medium task (the CTO's covers its two passes,
+so it is halved when there is no design to review), scaled by size (small x0.5,
 medium x1, large x2.5), plus the prompt's own tokens in every role's input and
 the coordinator's share. A medium full-stack task is about **340k tokens**,
 shown with a range of 0.6x to 1.8x, because agent loops vary. After the run, one
@@ -110,13 +159,13 @@ transcript line gives the **actual** tokens per role to compare against.
 - `/orchestrate <task>`: the plan and estimate for a task, a dry run that
   spends nothing, and whether the team would run for it.
 - `/orchestrate view`: opens the team view.
-- `team: <task>`: forces the team for one prompt, in either mode.
+- `team: <task>`: runs every agent for one prompt, in either mode.
 
 ## Options
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `mode` | `auto` | `auto`: heavy coding prompts get the team. `manual`: only `team:` prompts do. |
+| `mode` | `auto` | `auto`: heavy coding prompts get the agents the task needs. `manual`: only `team:` prompts get the team (all seven). |
 | `productModel` | `opus` | The Product Expert's model. |
 | `architectModel` | `sonnet` | The Solutions Architect's model. |
 | `ctoModel` | `opus` | The CTO's model, for both the design review and the sign-off. |

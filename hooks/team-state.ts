@@ -1,6 +1,7 @@
 import type { TeamAgent, TeamEstimate, TeamPhase, TeamRun } from '../types'
 import { type AgentUsageRow, BUSY_STATUSES, tokensOf as usageOf } from './actuals'
-import { BRIEF_MAX_CHARS, PLUGIN, REPORT_MAX_CHARS } from './limits'
+import { BRIEF_MAX_CHARS, PLUGIN, REOPEN_WINDOW_MS, REPORT_MAX_CHARS } from './limits'
+import { plainOf } from './format'
 import { formatTokens } from './plan'
 
 /** Where a phase of the timeline stands. */
@@ -22,9 +23,38 @@ const ENDED_STATUSES: ReadonlySet<string> = new Set(['completed', 'failed', 'kil
 /** The status of an agent that stopped on a usage or rate limit: it can resume after the reset. */
 export const PAUSED = 'paused'
 
-const LIMIT_PATTERN =
-  /rate[_ ]?limit|usage limit|weekly limit|session limit|hit your [a-z ]*limit|\b429\b|quota|credit balance|out of (?:tokens|credits)/i
-const RESETS_PATTERN = /resets? (?:at |on )?([^·()\n]+?)\s*(?:[·(\n]|$)/i
+// The wording of a limit error, not any mention of one: a failed agent whose
+// report discusses quotas, 429s or "rate limit exceeded" handlers is a failed
+// agent, not a paused one. So every form counts only where the text begins (after
+// an optional short prefix ending in "error:" or "failed:"): an engine's error opens with it, test
+// output and prose that merely mention a limit do not. Every quantifier is
+// bounded, and `limitOf` reads only the start of the text.
+const LIMIT_PATTERN = new RegExp(
+  String.raw`^\s{0,3}\{?(?:[^\n:]{0,60}?(?:error|failed)[: ]{1,3})?(?:your )?(?:` +
+    [
+      String.raw`(?:claude |anthropic )?(?:usage|weekly|session|5-hour|daily) limits? (?:reached|exceeded|hit)`,
+      String.raw`(?:you(?:'ve| have|'re)? )?(?:hit|reached|exceeded) your [a-z -]{0,40}(?:limits?|quota)`,
+      String.raw`rate[_ ]?limit(?:_error| reached| exceeded| hit)`,
+      String.raw`[\w.]{0,30}RateLimitError`,
+      String.raw`(?:request failed with status code|http) 429\b`,
+      String.raw`429[: ]{1,3}(?:too many requests|rate|\{)`,
+      String.raw`request rejected \(429\)`,
+      String.raw`["']?(?:status|code)["']?\s{0,3}:\s{0,3}429\b`,
+      String.raw`credit balance (?:is )?too low`,
+      String.raw`insufficient (?:credits?|quota)`,
+      String.raw`out of (?:extra )?(?:usage|tokens|credits)`,
+      String.raw`quota exceeded`,
+    ].join('|') +
+    ')',
+  'i',
+)
+const RESETS_PATTERN = /resets? (?:at |on )?([A-Za-z0-9 :,./-]{1,40}?)[ ]{0,3}(?:[·∙(\n]|$)/i
+
+/** How much of an agent's text is read for a limit: an error says so at its start. */
+const LIMIT_SCAN_CHARS = 2_000
+
+/** The longest "resets ..." text kept. */
+const PAUSE_MAX_CHARS = 60
 
 /**
  * Why a failed agent stopped, when it was a usage or rate limit rather than
@@ -32,11 +62,13 @@ const RESETS_PATTERN = /resets? (?:at |on )?([^·()\n]+?)\s*(?:[·(\n]|$)/i
  * failure.
  */
 export function limitOf(text: string): string | undefined {
-  if (!LIMIT_PATTERN.test(text)) {
+  const head = plainOf(text.slice(0, LIMIT_SCAN_CHARS))
+
+  if (!LIMIT_PATTERN.test(head)) {
     return undefined
   }
 
-  const resets = RESETS_PATTERN.exec(text)?.[1]?.trim()
+  const resets = RESETS_PATTERN.exec(head)?.[1]?.trim().slice(0, PAUSE_MAX_CHARS)
 
   return resets === undefined || resets === '' ? 'usage limit' : `usage limit · resets ${resets}`
 }
@@ -121,7 +153,7 @@ export function withSpawn(
     status: 'running',
     label: '',
     startedAt: spawn.now,
-    brief: spawn.brief.slice(0, BRIEF_MAX_CHARS),
+    brief: plainOf(spawn.brief.slice(0, BRIEF_MAX_CHARS)),
     tokens: 0,
     samples: [],
   }
@@ -162,7 +194,7 @@ export function withReport(
   const pause = report.status === 'failed' ? limitOf(report.text) : undefined
 
   return withAgent(run, report.id, agent => {
-    const base = { ...withoutNeedsOf(agent), report: report.text.slice(0, REPORT_MAX_CHARS) }
+    const base = { ...withoutNeedsOf(agent), report: plainOf(report.text.slice(0, REPORT_MAX_CHARS)) }
 
     // A limit is not the agent's failure: it is paused, to resume after the reset.
     return pause === undefined
@@ -191,7 +223,7 @@ function withoutNeedsOf(agent: TeamAgent): TeamAgent {
 
 /** The run with an agent waiting for the person to allow `tool`. */
 export function withNeeds(run: TeamRun, id: string, tool: string): TeamRun {
-  return withAgent(run, id, agent => ({ ...agent, needs: tool }))
+  return withAgent(run, id, agent => ({ ...agent, needs: plainOf(tool).replace(/\s+/g, ' ').trim() }))
 }
 
 /** The run with an agent no longer waiting for the person. */
@@ -256,7 +288,7 @@ export function withSnapshot(
       return {
         ...(isBusy(status) ? kept : withoutNeedsOf(kept)),
         status,
-        label: row.label ?? agent.label,
+        label: row.label === undefined ? agent.label : plainOf(row.label),
         tokens: spentOf(agent, row),
         samples: row.tokenSamples === undefined ? agent.samples : [...row.tokenSamples],
         endedAt: endedAtOf(agent, status, now),
@@ -282,18 +314,77 @@ export function withEnd(run: TeamRun, now: number): TeamRun {
 }
 
 /**
- * Whether the plan has run to its end: the final phase (the CTO's sign-off)
- * has an agent, and no agent of the run still works. Between phases, when
- * every agent so far has ended, it is not: the coordinator may work across
- * several turns.
+ * Whether an agent of the run works or waits to resume after a limit. A paused
+ * agent that a retry has replaced (a later agent of the same role and phase)
+ * waits for nobody.
+ */
+export function isWorking(run: TeamRun): boolean {
+  return run.agents.some(
+    (agent, index) =>
+      isBusy(agent.status) ||
+      (agent.status === PAUSED &&
+        !run.agents.some(
+          (later, laterIndex) =>
+            laterIndex > index && later.role === agent.role && later.phase === agent.phase,
+        )),
+  )
+}
+
+/** Whether an agent of the run runs right now (a paused one waits for a reset, it does not run). */
+export function isRunning(run: TeamRun): boolean {
+  return run.agents.some(agent => isBusy(agent.status))
+}
+
+/** The run, open again: an end that came too soon, when a role of the plan spawns after it. */
+export function withReopen(run: TeamRun): TeamRun {
+  const { endedAt: _endedAt, ...open } = run
+
+  return open
+}
+
+/**
+ * Whether an agent of `role` belongs to a run that ended too soon: an idle or
+ * aborted end, shortly before (`REOPEN_WINDOW_MS`), with a phase that role is
+ * in still unrun. A run that ran to its end is not reopened, and neither is
+ * one that ended long ago: a manual agent of the same role then is another task.
+ */
+export function isReopenedBy(run: TeamRun | null, role: string, now: number): boolean {
+  if (run === null || run.endedAt === undefined || now - run.endedAt > REOPEN_WINDOW_MS) {
+    return false
+  }
+
+  const hasUnrunPhase = run.phases.some(
+    (phase, index) =>
+      phase.roles.includes(role) && !run.agents.some(agent => agent.phase === index && agent.role === role),
+  )
+
+  return hasUnrunPhase && !isPlanDone(run)
+}
+
+/** Whether the final phase has an agent but not one for every role: the plan stopped short of its end. */
+export function isFinalPhasePartRun(run: TeamRun): boolean {
+  const last = run.phases.length - 1
+  const lastRoles = run.phases[last]?.roles ?? []
+  const inLast = (role: string) =>
+    run.agents.some(agent => agent.phase === last && agent.role === role)
+
+  return last >= 0 && lastRoles.some(inLast) && !lastRoles.every(inLast)
+}
+
+/**
+ * Whether the plan has run to its end: every role of the final phase has an
+ * agent (a parallel pair is not over when one engineer has not started), and
+ * no agent of the run still works. Between phases, when every agent so far has
+ * ended, it is not: the coordinator may work across several turns.
  */
 export function isPlanDone(run: TeamRun): boolean {
   const last = run.phases.length - 1
+  const lastRoles = run.phases[last]?.roles ?? []
 
   return (
     last >= 0 &&
-    run.agents.some(agent => agent.phase === last) &&
-    !run.agents.some(agent => isBusy(agent.status) || agent.status === PAUSED)
+    lastRoles.every(role => run.agents.some(agent => agent.phase === last && agent.role === role)) &&
+    !isWorking(run)
   )
 }
 

@@ -14,19 +14,26 @@ export type Size = 'small' | 'medium' | 'large'
 export type Classification = {
   readonly isHeavyCoding: boolean
   readonly areas: readonly Area[]
+  /** Whether the prompt names a side of the stack; if not, `areas` is both by default. */
+  readonly isSided: boolean
   readonly size: Size
 }
 
 // A verb as a whole word, with its inflections: "address" is not "add".
+// "-ing" forms that drop the stem's "e" or double its last letter are spelled out.
 const BUILD_VERB =
-  /\b(?:implement|build|create|add|develop|refactor|migrate|rewrite|write|design|integrate|scaffold|fix|port|ship|wire)(?:s|es|ed|d|ing)?\b/i
+  /\b(?:implement|build|create|add|develop|refactor|migrate|rewrite|write|design|integrate|scaffold|fix|port|ship|wire)(?:s|es|ed|d|ing)?\b|\b(?:creating|migrating|writing|rewriting|integrating|wiring|shipping)\b/i
 
 // A question or a request to explain reads code; it does not change it.
 const QUESTION_START =
-  /^\s*(?:how|why|what|when|where|which|who|explain|describe|tell me|show me how|is|are|does|do|did|(?:can|could|would) you (?:please )?(?:explain|describe|tell|show))\b/i
+  /^\s*(?:how|why|when|where|which|who|what(?:'s| is| are| does| do| did| happens| would| if)|explain|describe|tell me|show me how|is|are|does|do (?:you|we|i|they)|did|(?:can|could|would) you (?:please )?(?:explain|describe|tell|show))\b/i
 
-// An edit that is small by nature, however many code words it mentions.
-const TRIVIAL_EDIT = /\b(?:typo|typos|rename|reword|spelling|whitespace|indentation|formatting)\b/i
+// An edit that is small by nature, however many code words it mentions: a
+// typo, or a rename or format that is what the prompt opens with ("create a
+// currency formatting module" is not one). Read in the first sentence only: a
+// pasted issue further down saying "typo" must not turn a task into small talk.
+const TRIVIAL_EDIT =
+  /\b(?:fix|correct|repair)\w*\s+(?:\S+\s+){0,2}typos?\b|^\s*(?:please\s+)?typos?\b|^\s*(?:please\s+)?(?:(?:fix|correct|apply|do)\s+(?:the\s+|some\s+|all\s+)?)?(?:rename|reword|spelling|whitespace|indentation|formatting)\b/i
 
 // Two spellings of one thing count once.
 const CANONICAL_NOUN: Readonly<Record<string, string>> = {
@@ -44,13 +51,15 @@ const CODE_NOUNS = new Set([
 ])
 
 const FRONTEND_WORDS = new Set([
-  'ui', 'frontend', 'front-end', 'component', 'page', 'screen', 'form',
+  'full-stack', 'fullstack', 'ui', 'frontend', 'front-end', 'component', 'page', 'screen', 'form',
   'button', 'css', 'layout', 'react', 'vue', 'svelte', 'tailwind', 'modal',
-  'dashboard', 'view', 'responsive',
+  'dashboard', 'view', 'responsive', 'toggle', 'navbar', 'navigation', 'sidebar', 'menu', 'footer',
+  'header', 'theme', 'icon', 'tooltip', 'spinner', 'styling', 'styles', 'animation', 'banner', 'dropdown',
+  'tab', 'tabs', 'widget',
 ])
 
 const BACKEND_WORDS = new Set([
-  'api', 'endpoint', 'backend', 'back-end', 'database', 'db', 'schema',
+  'full-stack', 'fullstack', 'oauth', 'jwt', 'payment', 'api', 'endpoint', 'backend', 'back-end', 'database', 'db', 'schema',
   'migration', 'server', 'sql', 'query', 'auth', 'authentication', 'service',
   'webhook', 'queue', 'cache', 'rest', 'graphql', 'route', 'cron', 'controller',
   'middleware',
@@ -63,9 +72,28 @@ function wordsOf(text: string): readonly string[] {
   return text.toLowerCase().match(/[a-z][a-z-]*/g) ?? []
 }
 
+/** A word as the set spells it: itself, or its singular ("pages" is "page"). */
+function listedAs(word: string, set: ReadonlySet<string>): string | undefined {
+  if (set.has(word)) {
+    return word
+  }
+
+  const singular = word.endsWith('ies') && set.has(`${word.slice(0, -3)}y`)
+    ? `${word.slice(0, -3)}y`
+    : word.endsWith('es') && set.has(word.slice(0, -2))
+      ? word.slice(0, -2)
+      : word.endsWith('s') ? word.slice(0, -1) : undefined
+
+  return singular !== undefined && set.has(singular) ? singular : undefined
+}
+
 function distinctHits(words: readonly string[], set: ReadonlySet<string>): number {
   return new Set(
-    words.filter(word => set.has(word)).map(word => CANONICAL_NOUN[word] ?? word),
+    words.flatMap(word => {
+      const listed = listedAs(word, set)
+
+      return listed === undefined ? [] : [CANONICAL_NOUN[listed] ?? listed]
+    }),
   ).size
 }
 
@@ -102,6 +130,11 @@ function sizeOf(score: number): Size {
   return score >= LARGE_SCORE ? 'large' : score >= MEDIUM_SCORE ? 'medium' : 'small'
 }
 
+/** The prompt up to its first full stop, question mark or line break. */
+function firstSentenceOf(text: string): string {
+  return text.split(/[.!?](?=\s|$)|\n/)[0] ?? text
+}
+
 /**
  * Reads a prompt without a model call: is it heavy coding work, which sides
  * of the stack it touches, and how big it is.
@@ -115,7 +148,12 @@ export function classify(text: string): Classification {
     BUILD_VERB.test(text) &&
     nouns >= MIN_CODE_NOUNS &&
     !QUESTION_START.test(text) &&
-    !TRIVIAL_EDIT.test(text)
+    !TRIVIAL_EDIT.test(firstSentenceOf(text))
 
-  return { isHeavyCoding, areas, size: sizeOf(sizeScore(words, nouns, areas, text)) }
+  return {
+    isHeavyCoding,
+    areas,
+    isSided: distinctHits(words, FRONTEND_WORDS) + distinctHits(words, BACKEND_WORDS) > 0,
+    size: sizeOf(sizeScore(words, nouns, areas, text)),
+  }
 }

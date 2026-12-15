@@ -43,9 +43,14 @@ export function estimate(
   promptTokens: number,
 ): Estimate {
   const factor = SIZE_FACTORS[size]
+  const hasDesign = roles.some(role => role.key === 'solutions-architect')
   const rows = roles.map((role): RoleEstimate => {
-    const inputTokens = Math.round(role.baseInput * factor) + promptTokens
-    const outputTokens = Math.round(role.baseOutput * factor)
+    // The CTO reviews the design and signs off the work; with no design to
+    // review it makes one pass, not two.
+    const passes = role.passes ?? 1
+    const share = role.key === 'cto' && !hasDesign ? 1 / passes : 1
+    const inputTokens = Math.round(role.baseInput * factor * share) + promptTokens
+    const outputTokens = Math.round(role.baseOutput * factor * share)
 
     return {
       role,

@@ -1,6 +1,6 @@
 import { describe, expect, test, tier } from 'claude-code/testing'
 
-import { ROLES, agentTypeOf, modelOf, rolesFor } from '../hooks/roles'
+import { ROLES, agentTypeOf, modelOf } from '../hooks/roles'
 
 tier('user')
 
@@ -66,13 +66,6 @@ describe('roles', () => {
 
   test('names agents <plugin>:<role>', () => {
     expect(agentTypeOf(role('cto'))).toBe('orchestrator:cto')
-  })
-
-  test('drops the engineer a one-sided task does not need', () => {
-    expect(rolesFor(['frontend']).map(one => one.key)).not.toContain('backend-engineer')
-    expect(rolesFor(['backend']).map(one => one.key)).not.toContain('frontend-engineer')
-    expect(rolesFor(['frontend', 'backend'])).toHaveLength(7)
-    expect(rolesFor(['frontend']).map(one => one.key)).toContain('code-reviewer')
   })
 
   test('keeps the planning and review roles read-only', () => {

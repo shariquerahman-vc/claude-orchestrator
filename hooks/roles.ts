@@ -22,6 +22,8 @@ export type Role = {
   /** Tokens a medium task costs this role: all requests' input, and output. */
   readonly baseInput: number
   readonly baseOutput: number
+  /** How many times a team with every phase runs this role; the base covers all of them. Default 1. */
+  readonly passes?: number
   readonly area?: 'frontend' | 'backend'
 }
 
@@ -79,6 +81,7 @@ export const ROLES: readonly Role[] = [
     modelOption: 'ctoModel',
     baseInput: 30_000,
     baseOutput: 4_000,
+    passes: 2,
   },
   {
     key: 'frontend-engineer',
@@ -169,9 +172,4 @@ export function modelOf(
   return typeof chosen === 'string' && MODEL_ID_PATTERN.test(chosen.trim())
     ? chosen.trim()
     : role.defaultModel
-}
-
-/** The roles a task needs: both engineers unless it is clearly one-sided. */
-export function rolesFor(areas: readonly ('frontend' | 'backend')[]): readonly Role[] {
-  return ROLES.filter(role => role.area === undefined || areas.includes(role.area))
 }

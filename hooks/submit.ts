@@ -5,7 +5,8 @@ import { classify } from './classify'
 import { estimate, tokensOfText } from './estimate'
 import { FORCE_PREFIX, PERSONAL_ORIGINS } from './limits'
 import { instructionsOf, phasesOf, summaryOf } from './plan'
-import { ROLES, modelOf, rolesFor } from './roles'
+import { ROLES, modelOf } from './roles'
+import { fullTeam, selectRoles } from './select'
 
 /** What of a `prompt.submit` input the decision reads. */
 export type Submission = {
@@ -29,23 +30,36 @@ export function modelsOf(options: PluginOptions): ReadonlyMap<string, string> {
   return new Map(ROLES.map(role => [role.key, modelOf(role, options)]))
 }
 
-/** Classifies a task and estimates the team it needs. */
-export function planFor(text: string, options: PluginOptions) {
+/** A prompt without its `team:` prefix, and whether it had one. */
+export function parseForced(text: string): { readonly text: string; readonly isForced: boolean } {
+  const trimmed = text.trimStart()
+  const isForced = trimmed.toLowerCase().startsWith(FORCE_PREFIX)
+
+  return { text: isForced ? trimmed.slice(FORCE_PREFIX.length).trim() : text, isForced }
+}
+
+/**
+ * Classifies a task and estimates the team it needs: the roles the task calls
+ * for, or all of them when the person forced the team with `team:`.
+ */
+export function planFor(text: string, options: PluginOptions, isForced = false) {
   const classification = classify(text)
+  const selection = isForced ? fullTeam() : selectRoles(text, classification)
   const planned = estimate(
-    rolesFor(classification.areas),
+    selection.roles,
     modelsOf(options),
     classification.size,
     tokensOfText(text),
   )
 
-  return { classification, estimate: planned }
+  return { classification, selection, estimate: planned }
 }
 
 /**
  * Decides whether a prompt gets the team: only the person's own, never a
  * command or a meta prompt, when `team:` forces it or the mode is `auto` and
- * it reads as heavy coding. Undefined leaves the prompt alone.
+ * it reads as heavy coding. A forced team runs every role; an automatic one
+ * only the roles the task needs. Undefined leaves the prompt alone.
  */
 export function teamPromptFor(
   submission: Submission,
@@ -60,23 +74,21 @@ export function teamPromptFor(
     return undefined
   }
 
-  const trimmed = submission.text.trimStart()
-  const isForced = trimmed.toLowerCase().startsWith(FORCE_PREFIX)
-  const text = isForced ? trimmed.slice(FORCE_PREFIX.length).trim() : submission.text
+  const { text, isForced } = parseForced(submission.text)
 
   // "team:" alone has no task to run.
   if (text === '') {
     return undefined
   }
 
-  const { classification, estimate: planned } = planFor(text, options)
+  const { classification, selection, estimate: planned } = planFor(text, options, isForced)
   const isAutomatic = options.mode !== 'manual' && classification.isHeavyCoding
 
   return isForced || isAutomatic
     ? {
         text,
-        instructions: instructionsOf(classification, planned),
-        summary: summaryOf(planned),
+        instructions: instructionsOf(classification, planned, { isForced, skipped: selection.skipped }),
+        summary: summaryOf(planned, selection.skipped),
         phases: phasesOf(planned),
         estimate: { total: planned.total, low: planned.low, high: planned.high },
       }
