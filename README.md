@@ -14,12 +14,16 @@ In Claude Code:
 Restart Claude Code, then:
 
 - `/orchestrate` lists the team and the model each role runs on;
+- `/orchestrate models` opens the model picker: pick each role's model, and add
+  a third-party model there;
 - `/orchestrate <task>` shows the plan, the agents it needs and the token estimate for a task, free;
 - start a prompt with `team:` to run every agent, or let `mode: auto` do it for a
   prompt that reads as heavy coding work.
 
-Options (`mode` and each role's model) are set with
-`claude plugin configure orchestrator`, or at install with `--config key=value`.
+Each role's model is picked in `/orchestrate models`, which is also where a
+third-party model is added (see [Third-party models](#third-party-models)).
+Options (`mode`, and each role's model) can also be set with `claude plugin
+configure orchestrator`, or at install with `--config key=value`.
 To update: `claude plugin update orchestrator@orchestrator`.
 
 | Phase | Agent type | Model |
@@ -161,6 +165,7 @@ transcript line gives the **actual** tokens per role to compare against.
 - `/orchestrate <task>`: the plan and estimate for a task, a dry run that
   spends nothing, and whether the team would run for it.
 - `/orchestrate view`: opens the team view.
+- `/orchestrate models`: opens the model picker.
 - `team: <task>`: runs every agent for one prompt, in either mode.
 
 ## Options
@@ -174,16 +179,37 @@ transcript line gives the **actual** tokens per role to compare against.
 | `frontendModel` | `sonnet` | The Frontend Engineer's model: an alias or a model id. |
 | `backendModel` | `sonnet` | The Backend Engineer's model. |
 | `qaModel` | `sonnet` | The QA Engineer's model. |
-| `reviewerModel` | `sonnet` | The Code Reviewer's model: set a third-party id for a review from outside the models that built the change. |
+| `reviewerModel` | `sonnet` | The Code Reviewer's model: pick a third-party model for a review from outside the models that built the change. |
 
-Every role's model is configurable. An unset or malformed id falls back to the
-role's default: Opus for the Product Expert and CTO, Sonnet for the rest.
+Every role's model is configurable, most easily in `/orchestrate models`. An
+unset or malformed id falls back to the role's default: Opus for the Product
+Expert and CTO, Sonnet for the rest.
 
 ### Third-party models
 
-Set any role's option to an id from the model router's config, for example
-`glm-5.4`, and start Claude Code with its `claude-models` launcher so the id
-is served. The router is a separate tool, not part of this plugin: see
+A third-party model is added through the model picker, a pane in Claude Code:
+
+1. Run `/orchestrate models`. The pane lists each role with a picker over its
+   models, the third-party models added so far, and an **Add** field, which
+   has the keyboard.
+2. Type an id from the model router's config, for example `glm-5.4`, and press
+   Enter. The picker refuses an id that is malformed, a Claude model (pick
+   that from a role's list), already added, or past 20 models.
+3. Pick the model for any role from its list. The role's option is set and its
+   agent registered again on that model, from the next spawn on.
+
+Added models are kept across sessions. **Remove** takes one out of the list,
+unless a role still runs on it. Escape or **Close** closes the pane.
+
+A third-party id typed into a role's option in `/config` (or set by another
+plugin) is refused until it was added in the picker, with a note that names
+`/orchestrate models`. A Claude model, or a third-party model already added,
+goes through. An id set outside Claude Code (`--config`, or settings.json by
+hand) is not checked, and a role set that way before the picker existed keeps
+its model: the picker shows it in that role's list.
+
+Start Claude Code with the router's `claude-models` launcher so a third-party
+id is served; the picker says so while no router is in front. The router is a separate tool, not part of this plugin: see
 [tools/model-router](https://github.com/shariquerahman-vc/claude-code/tree/main/tools/model-router).
 One command sets it up for a provider (config, API key in the macOS Keychain,
 the `/model` menu, and the launcher on your PATH):

@@ -21,49 +21,49 @@
     "productModel": {
       "type": "string",
       "title": "Product Expert's model",
-      "description": "opus, sonnet, or a third-party model id served by a model router (see the README).",
+      "description": "opus or sonnet. Pick a third-party model in /orchestrate models, where it is added first.",
       "default": "opus",
       "required": false
     },
     "architectModel": {
       "type": "string",
       "title": "Solutions Architect's model",
-      "description": "sonnet, opus, or a third-party model id served by a model router (see the README).",
+      "description": "sonnet or opus. Pick a third-party model in /orchestrate models, where it is added first.",
       "default": "sonnet",
       "required": false
     },
     "ctoModel": {
       "type": "string",
       "title": "CTO's model",
-      "description": "opus, sonnet, or a third-party model id served by a model router (see the README). The CTO reviews the design and signs off the work on this one model.",
+      "description": "opus or sonnet: the CTO reviews the design and signs off the work on this one model. Pick a third-party model in /orchestrate models, where it is added first.",
       "default": "opus",
       "required": false
     },
     "frontendModel": {
       "type": "string",
       "title": "Frontend Engineer's model",
-      "description": "sonnet, or a third-party model id served by a model router (see the README) (for example glm-4.6). Launch Claude Code with claude-models for a third-party id to work.",
+      "description": "sonnet, or a third-party model picked in /orchestrate models, where it is added first (for example glm-5.4). Launch Claude Code with claude-models for a third-party id to work.",
       "default": "sonnet",
       "required": false
     },
     "backendModel": {
       "type": "string",
       "title": "Backend Engineer's model",
-      "description": "sonnet, or a third-party model id served by a model router (see the README).",
+      "description": "sonnet, or a third-party model picked in /orchestrate models, where it is added first.",
       "default": "sonnet",
       "required": false
     },
     "qaModel": {
       "type": "string",
       "title": "QA Engineer's model",
-      "description": "sonnet, or a third-party model id served by a model router (see the README).",
+      "description": "sonnet, or a third-party model picked in /orchestrate models, where it is added first.",
       "default": "sonnet",
       "required": false
     },
     "reviewerModel": {
       "type": "string",
       "title": "Code Reviewer's model",
-      "description": "sonnet, or a third-party model id served by a model router (see the README), for a review from outside the team's own models.",
+      "description": "sonnet, or a third-party model picked in /orchestrate models (added there first), for a review from outside the team's own models.",
       "default": "sonnet",
       "required": false
     }
