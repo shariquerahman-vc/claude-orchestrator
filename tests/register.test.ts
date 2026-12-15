@@ -397,6 +397,33 @@ describe('team view', () => {
     expect(agent).toMatchObject({ status: 'killed', report: 'cut short' })
   })
 
+  test('a turn that ends with no agent spawned ends the run, so the pane is not left waiting', async ($, on) => {
+    const { stored, statuses } = viewEngine(on)
+    on('turn.complete', (_$, e) => ({ text: e.answer }))
+    await $.session.start(SESSION)
+    await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
+
+    await $.turn.complete(TURN_DONE)
+
+    expect(runOf(stored)?.endedAt).toBeDefined()
+    expect(statuses.at(-1)).toBeDefined()
+  })
+
+  test('an agent of the plan that spawns after such a turn reopens the run', async ($, on) => {
+    const { stored } = viewEngine(on)
+    spawnIds(on)
+    on('turn.complete', (_$, e) => ({ text: e.answer }))
+    await $.session.start(SESSION)
+    await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
+    await $.turn.complete(TURN_DONE)
+    expect(runOf(stored)?.endedAt).toBeDefined()
+
+    await spawnTeam($, ['product-expert'])
+
+    expect(runOf(stored)?.endedAt).toBeUndefined()
+    expect(runOf(stored)?.agents).toHaveLength(1)
+  })
+
   test('a turn the person stopped before any agent ran ends the run', async ($, on) => {
     const { stored } = viewEngine(on)
     on('turn.complete', (_$, e) => ({ text: e.answer }))

@@ -87,8 +87,10 @@ coding work when it has at least 8 words, a build verb as a whole word
 is not "add") and at least 2 distinct code nouns (`api`, `component`, `schema`,
 ...). A prompt that starts as a question or a request to explain ("how does...",
 "why...", "can you explain..."), a trivial edit (fixing a typo, or opening with
-rename or formatting), a
-short prompt, a slash command, and a prompt from another plugin or a
+rename or formatting), a document or
+message to write (a report, summary or release notes, or anything for Notion,
+Jira, Slack, ...; not "a report page" or "a Slack bot", which are things to
+build), a short prompt, a slash command, and a prompt from another plugin or a
 notification are left alone. `team:` with nothing after it does nothing.
 
 A heavy prompt gets a hidden plan attached for the model, and a toast such as

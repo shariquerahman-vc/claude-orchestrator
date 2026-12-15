@@ -197,3 +197,37 @@ describe('classify: second review fixes', () => {
     expect(classify('Fix the typo in README.md and the api endpoint docs for the service module').isHeavyCoding).toBe(false)
   })
 })
+
+describe('classify: writing, not building', () => {
+  test('a report or document to write is not coding work, however many code words it names', () => {
+    for (const task of [
+      'write notion report covering all the api test today in "My Reports"',
+      'Write a summary of the api test results and the database migration for the team',
+      'Draft a report on the server api and the database schema for the review',
+      'Prepare release notes for the new api endpoint and the service module',
+    ]) {
+      expect(classify(task).isHeavyCoding).toBe(false)
+    }
+  })
+
+  test('a task that lands in a workspace tool is not coding work', () => {
+    expect(
+      classify('Create a Jira ticket and a Confluence page for the api service and the database').isHeavyCoding,
+    ).toBe(false)
+    expect(
+      classify('Post the api test results for the server and the database to Slack today').isHeavyCoding,
+    ).toBe(false)
+  })
+
+  test('a report or a tool name that is part of the thing to build stays coding work', () => {
+    for (const task of [
+      'Build a report page with an api endpoint and a database table',
+      'Write a report generator service and an api endpoint for the dashboard',
+      'Build a Slack bot service with a webhook and an api endpoint',
+      'Build a notion-like editor component with an api and a database',
+      'Implement a Jira integration service with an api endpoint and a webhook',
+    ]) {
+      expect(classify(task).isHeavyCoding).toBe(true)
+    }
+  })
+})
