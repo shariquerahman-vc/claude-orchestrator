@@ -446,7 +446,12 @@ async function closeRunIfSettled(
     isAborted &&
     !isRunning(run)
 
-  if (isRunActive(run) && (isPlanDone(run) || isAbandoned)) {
+  // A turn that ended with no agent spawned at all (the coordinator answered
+  // alone, or asked a question) leaves the pane waiting for one that may never
+  // come. End the run; a role of its plan that spawns later reopens it.
+  const hasNoAgents = isRunActive(run) && run.agents.length === 0
+
+  if (isRunActive(run) && (isPlanDone(run) || isAbandoned || hasNoAgents)) {
     await endRun($, handle)
 
     return true

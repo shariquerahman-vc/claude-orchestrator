@@ -35,6 +35,22 @@ const QUESTION_START =
 const TRIVIAL_EDIT =
   /\b(?:fix|correct|repair)\w*\s+(?:\S+\s+){0,2}typos?\b|^\s*(?:please\s+)?typos?\b|^\s*(?:please\s+)?(?:(?:fix|correct|apply|do)\s+(?:the\s+|some\s+|all\s+)?)?(?:rename|reword|spelling|whitespace|indentation|formatting)\b/i
 
+// Work whose product is a document or a message, not code: "write a report on
+// the api tests", or anything that lands in a workspace tool (Notion, Jira,
+// Slack ...). Read in the first sentence only, like a trivial edit. A report
+// that is the thing to build ("a report generator", "a report page") and a tool
+// that is the thing to integrate ("a Slack bot", "a Jira integration",
+// "notion-like") stay coding work.
+const BUILT_THING =
+  '(?![-\\s](?:like|style|clone|bot|app|integration|plugin|connector|webhook|api|service|sdk|oauth|generator|builder|page|endpoint|module|component|feature|form|table|view|screen|route|query|tab|dashboard|export|engine|template|viewer)\\b)'
+
+const NON_CODE_DELIVERABLE = new RegExp(
+  `\\b(?:write|draft|prepare|compose|generate|summari[sz])\\w*\\s+(?:up\\s+)?(?:\\S+\\s+){0,3}?` +
+    `(?:report|summary|write-?up|memo|release notes|changelog)\\b${BUILT_THING}` +
+    `|\\b(?:notion|confluence|jira|slack|gmail|google\\s+(?:docs?|sheets?|slides?)|spreadsheet)\\b${BUILT_THING}`,
+  'i',
+)
+
 // Two spellings of one thing count once.
 const CANONICAL_NOUN: Readonly<Record<string, string>> = {
   tests: 'test',
@@ -148,7 +164,8 @@ export function classify(text: string): Classification {
     BUILD_VERB.test(text) &&
     nouns >= MIN_CODE_NOUNS &&
     !QUESTION_START.test(text) &&
-    !TRIVIAL_EDIT.test(firstSentenceOf(text))
+    !TRIVIAL_EDIT.test(firstSentenceOf(text)) &&
+    !NON_CODE_DELIVERABLE.test(firstSentenceOf(text))
 
   return {
     isHeavyCoding,
