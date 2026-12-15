@@ -2,3 +2,9 @@
 .claude-plugin/types/
 node_modules/
 .DS_Store
+
+# local files that are not the plugin
+.env*
+.claude/
+*.log
+coverage/

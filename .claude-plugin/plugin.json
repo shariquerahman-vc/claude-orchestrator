@@ -10,7 +10,7 @@
     "mode": {
       "type": "string",
       "title": "When to run the team",
-      "description": "auto: a prompt that reads as heavy coding work gets the team. manual: only a prompt that starts with \"team:\" does. In both, /orchestrate <task> shows the plan and token estimate without running anything.",
+      "description": "auto: a prompt that reads as heavy coding work gets the agents the task needs. manual: only a prompt that starts with \"team:\" gets a team. \"team:\" always runs every agent. In both, /orchestrate <task> shows the plan and token estimate without running anything.",
       "options": [
         "auto",
         "manual"
