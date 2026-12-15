@@ -10,7 +10,7 @@
     {
       "name": "orchestrator",
       "description": "Runs heavy coding prompts as a team of role agents on the right models (Product Expert, Solutions Architect, CTO, Frontend, Backend, QA, Code Reviewer), with a live team view pane, a token estimate and an outside code review.",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "source": "./",
       "category": "development",
       "license": "MIT",
