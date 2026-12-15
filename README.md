@@ -182,9 +182,18 @@ role's default: Opus for the Product Expert and CTO, Sonnet for the rest.
 ### Third-party models
 
 Set any role's option to an id from the model router's config, for example
-`glm-4.6`, and start Claude Code with its `claude-models` launcher so the id
+`glm-5.4`, and start Claude Code with its `claude-models` launcher so the id
 is served. The router is a separate tool, not part of this plugin: see
-[tools/model-router](https://github.com/shariquerahman-vc/claude-code/tree/main/tools/model-router). Without the router, that role fails with a model error and
+[tools/model-router](https://github.com/shariquerahman-vc/claude-code/tree/main/tools/model-router).
+One command sets it up for a provider (config, API key in the macOS Keychain,
+the `/model` menu, and the launcher on your PATH):
+
+    node tools/model-router/src/cli.ts setup glm     # or deepseek, kimi, minimax, custom
+
+When a role is set to a third-party id but the session was not started through
+the router (`ANTHROPIC_BASE_URL` is unset), `/orchestrate` and its dry run end
+with a warning naming the models and roles, and a team run that uses one of
+those roles logs it. Without the router, that role fails with a model error and
 the coordinator runs it again on Sonnet.
 
 ## Cost
