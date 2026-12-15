@@ -38,6 +38,13 @@ function engine(on: On): Registered[] {
 
 const SESSION = { cwd: '/repo' } as never
 
+/** The variable an `env.get` asks for, however the event spells it. */
+function envName(e: unknown): string | undefined {
+  const asked = e as { name?: string; key?: string }
+
+  return asked.name ?? asked.key
+}
+
 const HEAVY = 'Build a login page with a JWT auth API and a users database table'
 const PANE_ID = 'orchestrator-team'
 
@@ -199,6 +206,36 @@ describe('register', () => {
     expect(text).not.toContain('| Product Expert |')
   })
 
+  test('/orchestrate warns when a role is on a third-party model and no router is in front', { options: { reviewerModel: 'glm-5.4' } }, async ($, on) => {
+    engine(on)
+    await $.session.start(SESSION)
+
+    const { text } = await $.command.run({ command: 'orchestrate', args: '' } as never)
+
+    expect(text).toContain('Code Reviewer: glm-5.4')
+    expect(text).toContain('Warning: glm-5.4 (Code Reviewer) is a third-party model')
+    expect(text).toContain('claude-models')
+  })
+
+  test('/orchestrate does not warn when the session runs through the router', { options: { reviewerModel: 'glm-5.4' } }, async ($, on) => {
+    engine(on)
+    on('env.get', (_$, e) => ({ value: envName(e) === 'ANTHROPIC_BASE_URL' ? 'http://127.0.0.1:8790' : undefined }) as never)
+    await $.session.start(SESSION)
+
+    const { text } = await $.command.run({ command: 'orchestrate', args: '' } as never)
+
+    expect(text).not.toContain('Warning:')
+  })
+
+  test('/orchestrate does not warn when every role is on a Claude model', async ($, on) => {
+    engine(on)
+    await $.session.start(SESSION)
+
+    const { text } = await $.command.run({ command: 'orchestrate', args: HEAVY } as never)
+
+    expect(text).not.toContain('Warning:')
+  })
+
   test('/orchestrate says so when the team would not run', async ($, on) => {
     engine(on)
     await $.session.start(SESSION)
@@ -253,6 +290,27 @@ describe('team view', () => {
     expect(opened).toEqual([PANE_ID])
     expect(runOf(stored)?.agents).toEqual([])
     expect(statuses.at(-1)).toMatch(/^\(-◡-\) Orchestrator · phase 1\/\d/)
+  })
+
+  test('a team run logs the router warning for a third-party role it runs', { options: { backendModel: 'kimi-k3' } }, async ($, on) => {
+    viewEngine(on)
+    await $.session.start(SESSION)
+    logged.length = 0
+
+    await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
+
+    expect(logged.some(line => line.includes('kimi-k3 (Backend Engineer) is a third-party model'))).toBe(true)
+  })
+
+  test('a team run does not warn about a third-party role it leaves out', { options: { productModel: 'glm-5.4' } }, async ($, on) => {
+    const { opened } = viewEngine(on)
+    await $.session.start(SESSION)
+    logged.length = 0
+
+    await $.prompt.submit({ text: 'Fix the wrong total returned by the invoice api endpoint on the server', ...COMPOSER } as never)
+
+    expect(opened).toEqual([PANE_ID])
+    expect(logged.some(line => line.includes('third-party model'))).toBe(false)
   })
 
   test('shows the status line in ASCII when the locale is not UTF-8', async ($, on) => {

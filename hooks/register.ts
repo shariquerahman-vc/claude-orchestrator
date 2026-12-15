@@ -21,6 +21,7 @@ import { type Look, isAsciiOf, isColorlessOf, schemeOf } from './palette'
 import { viewAfterKey } from './pane-keys'
 import { tableOf } from './plan'
 import { ROLES, agentTypeOf } from './roles'
+import { routerWarningOf, unroutedModels } from './routing'
 import { type TeamPrompt, modelsOf, parseForced, planFor, teamPromptFor } from './submit'
 import {
   isFinalPhasePartRun,
@@ -187,6 +188,23 @@ async function lookOf($: EngineInterface, handle: TeamViewHandle): Promise<Look>
   }
 
   return handle.look
+}
+
+/**
+ * ANTHROPIC_BASE_URL, which the model router's launcher sets. A surface that
+ * does not answer (a test, a remote client) counts as unset.
+ */
+async function baseUrlOf($: EngineInterface): Promise<string | undefined> {
+  return $.env.get('ANTHROPIC_BASE_URL').catch(() => undefined)
+}
+
+/** The warning for third-party role models this session cannot reach, if any. */
+async function routerWarning(
+  $: EngineInterface,
+  options: PluginOptions,
+  only?: ReadonlySet<string>,
+): Promise<string | undefined> {
+  return routerWarningOf(unroutedModels(modelsOf(options), await baseUrlOf($), only))
 }
 
 function messageOf(error: unknown): string {
@@ -573,7 +591,10 @@ export function register(on: On, options: PluginOptions): void {
       return { text: (await openPane($)) ? 'Team view opened.' : NO_ROOM_TEXT }
     }
 
-    return { text: task === '' ? teamText(options) : dryRunText(task, options) }
+    const body = task === '' ? teamText(options) : dryRunText(task, options)
+    const warning = await routerWarning($, options)
+
+    return { text: warning === undefined ? body : `${body}\n\n${warning}` }
   })
 
   on('prompt.submit', async ($, e, next) => {
@@ -634,6 +655,12 @@ export function register(on: On, options: PluginOptions): void {
     }
 
     $.ui.toast(team.summary)
+
+    const warning = await routerWarning($, options, new Set(team.phases.flatMap(phase => phase.roles)))
+
+    if (warning !== undefined) {
+      $.ui.log(warning)
+    }
 
     await beginRun($, handle, team, wasRunning)
 
