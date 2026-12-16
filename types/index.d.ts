@@ -53,12 +53,6 @@ export type PaneView = {
   readonly selectedId?: string
 }
 
-/** The model picker's last word: what a pick, an add or a remove came to. */
-export type ModelNotice = {
-  readonly text: string
-  readonly isError: boolean
-}
-
 declare module 'claude-code' {
   interface PluginState {
     orchestrator: {
@@ -66,8 +60,6 @@ declare module 'claude-code' {
       view: Shaped<PaneView>
       /** Whether the team view pane is open, for the band that reopens it. */
       isPaneOpen: boolean
-      /** The model picker's last notice; null when the picker has said nothing since it opened. */
-      modelNotice: Shaped<ModelNotice | null>
     }
   }
 }

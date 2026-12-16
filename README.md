@@ -14,16 +14,12 @@ In Claude Code:
 Restart Claude Code, then:
 
 - `/orchestrate` lists the team and the model each role runs on;
-- `/orchestrate models` opens the model picker: pick each role's model, and add
-  a third-party model there;
 - `/orchestrate <task>` shows the plan, the agents it needs and the token estimate for a task, free;
 - start a prompt with `team:` to run every agent, or let `mode: auto` do it for a
   prompt that reads as heavy coding work.
 
-Each role's model is picked in `/orchestrate models`, which is also where a
-third-party model is added (see [Third-party models](#third-party-models)).
-Options (`mode`, and each role's model) can also be set with `claude plugin
-configure orchestrator`, or at install with `--config key=value`.
+Options (`mode` and each role's model) are set with
+`claude plugin configure orchestrator`, or at install with `--config key=value`.
 To update: `claude plugin update orchestrator@orchestrator`.
 
 | Phase | Agent type | Model |
@@ -31,9 +27,9 @@ To update: `claude plugin update orchestrator@orchestrator`.
 | 1 | `orchestrator:product-expert` | Opus, or another model |
 | 2 | `orchestrator:solutions-architect` | Sonnet |
 | 3 | `orchestrator:cto` (reviews the design) | Opus |
-| 4 | `orchestrator:frontend-engineer` + `orchestrator:backend-engineer`, in parallel | Sonnet, or a third-party model |
-| 5 | `orchestrator:qa-engineer` | Sonnet, or a third-party model |
-| 6 | `orchestrator:code-reviewer`: reviews the diff from outside the team and fixes the real defects it finds | Sonnet, or a third-party model |
+| 4 | `orchestrator:frontend-engineer` + `orchestrator:backend-engineer`, in parallel | Sonnet |
+| 5 | `orchestrator:qa-engineer` | Sonnet |
+| 6 | `orchestrator:code-reviewer`: reviews the diff from outside the team and fixes the real defects it finds | Sonnet |
 | 7 | `orchestrator:cto` (signs off the work) | Opus |
 
 The main session coordinates: it spawns each phase with the Agent tool and
@@ -73,12 +69,6 @@ the frontend.
 
 A prompt that starts with `team:` is the opposite: it **always runs all seven
 agents**, whatever the task.
-
-> **Third-party models get real tools.** The engineers, QA and the Code Reviewer
-> have Bash, Write and Edit. Pointing one at a router model (`frontendModel`,
-> `reviewerModel`, ...) sends your code, and anything in the diff or repo that
-> is written to steer a model, to that provider with a shell. Permission
-> prompts are the only guard; use models you trust.
 
 > **The main session's model is yours.** A mod has no way to change it; use
 > `/model`. The orchestrator chooses models for the agents it spawns.
@@ -165,7 +155,6 @@ transcript line gives the **actual** tokens per role to compare against.
 - `/orchestrate <task>`: the plan and estimate for a task, a dry run that
   spends nothing, and whether the team would run for it.
 - `/orchestrate view`: opens the team view.
-- `/orchestrate models`: opens the model picker.
 - `team: <task>`: runs every agent for one prompt, in either mode.
 
 ## Options
@@ -176,51 +165,14 @@ transcript line gives the **actual** tokens per role to compare against.
 | `productModel` | `opus` | The Product Expert's model. |
 | `architectModel` | `sonnet` | The Solutions Architect's model. |
 | `ctoModel` | `opus` | The CTO's model, for both the design review and the sign-off. |
-| `frontendModel` | `sonnet` | The Frontend Engineer's model: an alias or a model id. |
+| `frontendModel` | `sonnet` | The Frontend Engineer's model: `opus`, `sonnet`, `haiku`, `fable` or a `claude-…` id. |
 | `backendModel` | `sonnet` | The Backend Engineer's model. |
 | `qaModel` | `sonnet` | The QA Engineer's model. |
-| `reviewerModel` | `sonnet` | The Code Reviewer's model: pick a third-party model for a review from outside the models that built the change. |
+| `reviewerModel` | `sonnet` | The Code Reviewer's model. |
 
-Every role's model is configurable, most easily in `/orchestrate models`. An
-unset or malformed id falls back to the role's default: Opus for the Product
-Expert and CTO, Sonnet for the rest.
-
-### Third-party models
-
-A third-party model is added through the model picker, a pane in Claude Code:
-
-1. Run `/orchestrate models`. The pane lists each role with a picker over its
-   models, the third-party models added so far, and an **Add** field, which
-   has the keyboard.
-2. Type an id from the model router's config, for example `glm-5.4`, and press
-   Enter. The picker refuses an id that is malformed, a Claude model (pick
-   that from a role's list), already added, or past 20 models.
-3. Pick the model for any role from its list. The role's option is set and its
-   agent registered again on that model, from the next spawn on.
-
-Added models are kept across sessions. **Remove** takes one out of the list,
-unless a role still runs on it. Escape or **Close** closes the pane.
-
-A third-party id typed into a role's option in `/config` (or set by another
-plugin) is refused until it was added in the picker, with a note that names
-`/orchestrate models`. A Claude model, or a third-party model already added,
-goes through. An id set outside Claude Code (`--config`, or settings.json by
-hand) is not checked, and a role set that way before the picker existed keeps
-its model: the picker shows it in that role's list.
-
-Start Claude Code with the router's `claude-models` launcher so a third-party
-id is served; the picker says so while no router is in front. The router is a separate tool, not part of this plugin: see
-[tools/model-router](https://github.com/shariquerahman-vc/claude-code/tree/main/tools/model-router).
-One command sets it up for a provider (config, API key in the macOS Keychain,
-the `/model` menu, and the launcher on your PATH):
-
-    node tools/model-router/src/cli.ts setup glm     # or deepseek, kimi, minimax, custom
-
-When a role is set to a third-party id but the session was not started through
-the router (`ANTHROPIC_BASE_URL` is unset), `/orchestrate` and its dry run end
-with a warning naming the models and roles, and a team run that uses one of
-those roles logs it. Without the router, that role fails with a model error and
-the coordinator runs it again on Sonnet.
+Every role's model is configurable, and only Claude models are accepted. An
+unset option, or an id that is not a Claude model, falls back to the role's
+default: Opus for the Product Expert and CTO, Sonnet for the rest.
 
 ## Cost
 

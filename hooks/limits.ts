@@ -35,8 +35,8 @@ export const COORDINATOR_PER_AGENT_TOKENS = 1_500
 /** Prefix that forces the team in `manual` mode (and in `auto` too). */
 export const FORCE_PREFIX = 'team:'
 
-/** A model id a role may be set to: an alias or a provider's id. */
-export const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/
+/** A model a role may be set to: a Claude alias (`opus`, `sonnet`, `haiku`, `fable`) or a `claude-…` id. */
+export const CLAUDE_MODEL_PATTERN = /^(?:opus|sonnet|haiku|fable|claude-[A-Za-z0-9._:-]{1,90})$/i
 
 /** What a task's size does to every role's token base. */
 export const SIZE_FACTORS = { small: 0.5, medium: 1, large: 2.5 } as const
@@ -91,28 +91,3 @@ export const REPORT_MAX_CHARS = 8_000
 
 /** The argument of `/orchestrate` that opens the team view. */
 export const VIEW_ARGUMENT = 'view'
-
-/** The argument of `/orchestrate` that opens the model picker. */
-export const MODELS_ARGUMENT = 'models'
-
-/** The model picker pane's id and title. */
-export const MODELS_PANE_ID = 'orchestrator-models'
-export const MODELS_PANE_TITLE = 'Orchestrator models'
-
-/** The Claude models every role's picker offers, before the third-party ones. */
-export const CLAUDE_MODEL_CHOICES: readonly string[] = ['opus', 'sonnet', 'haiku']
-
-/** The `$.store` key that keeps the third-party models added through the picker, across sessions. */
-export const ADDED_MODELS_KEY = 'thirdPartyModels'
-
-/** How many third-party models the picker keeps at most. */
-export const MAX_ADDED_MODELS = 20
-
-/** How many times the picker writes its list of added models before it gives up to a write another session keeps making. */
-export const ADDED_MODELS_WRITE_ATTEMPTS = 2
-
-/** How much of a refused model id a notice quotes, in characters. */
-export const QUOTED_ID_MAX_CHARS = 40
-
-/** The plugin's slash command, without its slash. */
-export const COMMAND = 'orchestrate'

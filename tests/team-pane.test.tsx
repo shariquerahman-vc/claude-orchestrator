@@ -71,9 +71,9 @@ describe('team pane', () => {
 
     expect(wideRow).toContain('Backend Engineer')
     expect(narrowRow).toContain('Backend Engineer')
-    expect(wideRow).toContain('kimi-k2')
+    expect(wideRow).toContain('sonnet')
     expect(wideRow).toMatch(/[▁▂▃▄▅▆▇█]/)
-    expect(narrowRow).not.toContain('kimi-k2')
+    expect(narrowRow).not.toContain('sonnet')
     expect(narrowRow).not.toMatch(/[▁▂▃▄▅▆▇█]/)
   })
 
@@ -138,7 +138,7 @@ describe('team pane', () => {
     const ui = await $.ui.mount({ ...PANE, props: props(80) })
     const row = (await ui.find({ type: 'Text', text: /◆ Backend Engineer/ }))?.text ?? ''
 
-    expect(row).toContain('kimi-k2')
+    expect(row).toContain('sonnet')
     expect(row).toContain('needs you')
     expect((await ui.find({ type: 'Text', text: /Maestro needs you: Backend Engineer wants Bash/ }))?.text).toBeDefined()
     await ui.unmount()

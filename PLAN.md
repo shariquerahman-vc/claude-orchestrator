@@ -16,7 +16,6 @@ One mod that reads every prompt and decides how much machinery it needs:
 | Want | Possible? | How |
 | --- | --- | --- |
 | Pick a model per subagent | Yes | `$.agent.register({ model })` per role; the Agent tool's `model` parameter as fallback |
-| Use a third-party model for a role | Yes, via a model router ([tools/model-router](https://github.com/shariquerahman-vc/claude-code/tree/main/tools/model-router)) | The role's model option is a router id (e.g. `glm-4.6`); the session must be started with `claude-models` |
 | Switch the **main** session's model mid-session | **No** | The plugin API has no setter; `/model` stays the person's. The main thread acts as coordinator only |
 | Classify a prompt before the model sees it | Yes | `prompt.submit` hook, attaching hidden `context` |
 | Count real tokens after the run | Yes | `$.agent.list()` → each agent's `usage` |
@@ -62,7 +61,6 @@ prompt ──► prompt.submit hook ──► classify + select roles (local, fr
 
 The coordinator gives each agent a self-contained brief: the goal plus what
 the earlier phases decided, because subagents do not see the conversation.
-If a third-party model errors, it retries that role with `model: "sonnet"`.
 
 ## Classifier (local heuristic, zero tokens)
 
@@ -93,10 +91,10 @@ re-sends its context, and much of it is cache reads.
 | Product Expert | Opus | 10k | 3k |
 | Solutions Architect | Sonnet | 25k | 5k |
 | CTO (2 passes) | Opus | 30k | 4k |
-| Frontend Engineer | Sonnet / 3p | 60k | 12k |
-| Backend Engineer | Sonnet / 3p | 60k | 12k |
-| QA Engineer | Sonnet / 3p | 45k | 8k |
-| Code Reviewer | Sonnet / 3p | 40k | 6k |
+| Frontend Engineer | Sonnet | 60k | 12k |
+| Backend Engineer | Sonnet | 60k | 12k |
+| QA Engineer | Sonnet | 45k | 8k |
+| Code Reviewer | Sonnet | 40k | 6k |
 | Coordinator (main thread) | session's | 6k + 1.5k per agent | (in) |
 | **Medium total** | | **~287k** | **~50k** |
 
@@ -119,13 +117,13 @@ Where it shows:
 | Option | Default | Meaning |
 |--------|---------|---------|
 | `mode` | `auto` | `auto`: heavy coding prompts get the agents the task needs. `manual`: only prompts starting with `team:` (all seven) |
-| `productModel` | `opus` | Alias or model-router id |
-| `architectModel` | `sonnet` | Alias or model-router id |
-| `ctoModel` | `opus` | Alias or model-router id (design review and sign-off) |
-| `frontendModel` | `sonnet` | Alias or model-router id |
-| `backendModel` | `sonnet` | Alias or model-router id |
-| `qaModel` | `sonnet` | Alias or model-router id |
-| `reviewerModel` | `sonnet` | Alias or model-router id: an outside model for the code review |
+| `productModel` | `opus` | Claude alias or `claude-…` id |
+| `architectModel` | `sonnet` | Claude alias or `claude-…` id |
+| `ctoModel` | `opus` | Claude alias or `claude-…` id (design review and sign-off) |
+| `frontendModel` | `sonnet` | Claude alias or `claude-…` id |
+| `backendModel` | `sonnet` | Claude alias or `claude-…` id |
+| `qaModel` | `sonnet` | Claude alias or `claude-…` id |
+| `reviewerModel` | `sonnet` | Claude alias or `claude-…` id |
 
 A malformed or unset model id falls back to the role's default (Opus for
 Product Expert and CTO, Sonnet for the rest).
@@ -152,7 +150,7 @@ Product Expert and CTO, Sonnet for the rest).
 | `hooks/views/team-pane.tsx` | the pane: board, agent details, empty state |
 | `types/index.d.ts` | the shape of the run and the pane's view, and the `orchestrator.run` and `orchestrator.view` state keys |
 | `tests/*.test.ts(x)` | classify, select, estimate, plan, register, team state, pane keys, pane, sparkline, format (via `claude plugin test`) |
-| `README.md` | setup, options, third-party models via model-router |
+| `README.md` | setup and options |
 
 All pure logic (classify, estimate, plan) is immutable and unit-tested;
 `register.ts` is tested through the engine's test kit.
@@ -171,7 +169,4 @@ All pure logic (classify, estimate, plan) is immutable and unit-tested;
   Opus. `mode: manual` is the cheap setting.
 - **False positives** in `auto`: a prompt like "fix the API test" may trigger
   the team. The thresholds are constants and easy to tune.
-- **Third-party models** need the session launched with
-  the model router's `claude-models` launcher. Otherwise those roles fail and the
-  coordinator retries on Sonnet.
 - The estimate is a heuristic; the post-run actuals line is there to tune it.

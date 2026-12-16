@@ -1,7 +1,7 @@
 {
   "name": "orchestrator",
   "version": "0.4.0",
-  "description": "Picks the model for each part of a task, each role's model configurable: a heavy coding prompt is run by a team of role agents (Solutions Architect, Frontend, Backend, QA and an outside Code Reviewer on Sonnet or a third-party model; Product Expert and CTO on Opus), and every plan comes with a token estimate. A team view pane follows each run: phases, agents, tokens against the estimate, and each agent's brief and report.",
+  "description": "Picks the model for each part of a task, each role's model configurable: a heavy coding prompt is run by a team of role agents (Solutions Architect, Frontend, Backend, QA and a Code Reviewer on Sonnet; Product Expert and CTO on Opus), and every plan comes with a token estimate. A team view pane follows each run: phases, agents, tokens against the estimate, and each agent's brief and report.",
   "author": {
     "name": "shariquerahman-vc",
     "url": "https://github.com/shariquerahman-vc"
@@ -21,49 +21,49 @@
     "productModel": {
       "type": "string",
       "title": "Product Expert's model",
-      "description": "opus or sonnet. Pick a third-party model in /orchestrate models, where it is added first.",
+      "description": "opus, sonnet, haiku, fable or a claude-… id.",
       "default": "opus",
       "required": false
     },
     "architectModel": {
       "type": "string",
       "title": "Solutions Architect's model",
-      "description": "sonnet or opus. Pick a third-party model in /orchestrate models, where it is added first.",
+      "description": "sonnet, opus, haiku, fable or a claude-… id.",
       "default": "sonnet",
       "required": false
     },
     "ctoModel": {
       "type": "string",
       "title": "CTO's model",
-      "description": "opus or sonnet: the CTO reviews the design and signs off the work on this one model. Pick a third-party model in /orchestrate models, where it is added first.",
+      "description": "opus, sonnet, haiku, fable or a claude-… id. The CTO reviews the design and signs off the work on this one model.",
       "default": "opus",
       "required": false
     },
     "frontendModel": {
       "type": "string",
       "title": "Frontend Engineer's model",
-      "description": "sonnet, or a third-party model picked in /orchestrate models, where it is added first (for example glm-5.4). Launch Claude Code with claude-models for a third-party id to work.",
+      "description": "sonnet, opus, haiku, fable or a claude-… id.",
       "default": "sonnet",
       "required": false
     },
     "backendModel": {
       "type": "string",
       "title": "Backend Engineer's model",
-      "description": "sonnet, or a third-party model picked in /orchestrate models, where it is added first.",
+      "description": "sonnet, opus, haiku, fable or a claude-… id.",
       "default": "sonnet",
       "required": false
     },
     "qaModel": {
       "type": "string",
       "title": "QA Engineer's model",
-      "description": "sonnet, or a third-party model picked in /orchestrate models, where it is added first.",
+      "description": "sonnet, opus, haiku, fable or a claude-… id.",
       "default": "sonnet",
       "required": false
     },
     "reviewerModel": {
       "type": "string",
       "title": "Code Reviewer's model",
-      "description": "sonnet, or a third-party model picked in /orchestrate models (added there first), for a review from outside the team's own models.",
+      "description": "sonnet, opus, haiku, fable or a claude-… id.",
       "default": "sonnet",
       "required": false
     }
