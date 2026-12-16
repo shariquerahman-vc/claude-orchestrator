@@ -5,11 +5,9 @@ import type { PaneView } from '../types'
 
 import { type Ledger, actualsLine, teamStateOf, withTeam } from './actuals'
 import {
-  COMMAND,
   FALLBACK_MODEL,
   FORCE_PREFIX,
   MAX_IDLE_TURNS,
-  MODELS_ARGUMENT,
   PANE_COLUMNS,
   PANE_ID,
   PANE_TITLE,
@@ -17,15 +15,12 @@ import {
   POLL_MS,
   VIEW_ARGUMENT,
 } from './limits'
-import { baseUrlOf, currentOptionsOf, lookOf, messageOf, registerRole } from './engine-calls'
 import { asciiOf } from './format'
 import { mascotStateOf, miniMascotOf } from './mascot'
-import { openModelsPane, registerModelPicker } from './model-picker'
-import type { Look } from './palette'
+import { type Look, isAsciiOf, isColorlessOf, schemeOf } from './palette'
 import { viewAfterKey } from './pane-keys'
 import { tableOf } from './plan'
 import { ROLES, agentTypeOf } from './roles'
-import { routerWarningOf, unroutedModels } from './routing'
 import { type TeamPrompt, modelsOf, parseForced, planFor, teamPromptFor } from './submit'
 import {
   isFinalPhasePartRun,
@@ -48,13 +43,9 @@ import {
 import { teamBand } from './views/team-band'
 import { teamPane } from './views/team-pane'
 
-/** What `/orchestrate` says when a pane has no room at this width. */
-function noRoomText(pane: string): string {
-  return `There is no room for the ${pane} at this width: widen the terminal and run it again.`
-}
-
-const MODELS_OPENED_TEXT =
-  'Model picker opened: pick each role\'s model, or add a third-party model the router serves.'
+const COMMAND = 'orchestrate'
+const NO_ROOM_TEXT =
+  'There is no room for the team view at this width: widen the terminal and run it again.'
 
 /** The team and the models it runs on, for `/orchestrate` with no task. */
 function teamText(options: PluginOptions): string {
@@ -67,7 +58,6 @@ function teamText(options: PluginOptions): string {
     'Orchestrator team:',
     ...lines,
     `Run /${COMMAND} <task> for a plan and token estimate, start a prompt with ${FORCE_PREFIX} to run every agent, or /${COMMAND} ${VIEW_ARGUMENT} to open the team view.`,
-    `Pick each role's model, and add a third-party one, with /${COMMAND} ${MODELS_ARGUMENT}.`,
   ].join('\n')
 }
 
@@ -165,13 +155,42 @@ async function needingOf($: EngineInterface, handle: TeamViewHandle): Promise<Re
   return handle.needing
 }
 
-/** The warning for third-party role models this session cannot reach, if any. */
-async function routerWarning(
-  $: EngineInterface,
-  options: PluginOptions,
-  only?: ReadonlySet<string>,
-): Promise<string | undefined> {
-  return routerWarningOf(unroutedModels(modelsOf(options), await baseUrlOf($), only))
+/**
+ * How the view draws: dark or light from the `/config` menu's `theme` row or
+ * the terminal's COLORFGBG, no colour under NO_COLOR, ASCII Maestro in a
+ * locale that is not UTF-8. Read once and kept. Each read stands alone: one a
+ * surface does not answer (a test, a remote client) counts as unset, so it
+ * falls to that value's default and the others still count.
+ */
+async function lookOf($: EngineInterface, handle: TeamViewHandle): Promise<Look> {
+  if (handle.look !== undefined) {
+    return handle.look
+  }
+
+  // The scan lists the variables a module reads, so each name is written out.
+  const unset = (): undefined => undefined
+  const [rows, colorFgBg, noColor, lcAll, lcCtype, lang] = await Promise.all([
+    $.config.list().catch(unset),
+    $.env.get('COLORFGBG').catch(unset),
+    $.env.get('NO_COLOR').catch(unset),
+    $.env.get('LC_ALL').catch(unset),
+    $.env.get('LC_CTYPE').catch(unset),
+    $.env.get('LANG').catch(unset),
+  ])
+  const theme = rows?.find(row => row.key === 'theme')?.value
+  const locale = [lcAll, lcCtype, lang].find(value => value !== undefined && value !== '')
+
+  handle.look = {
+    scheme: schemeOf(theme, colorFgBg),
+    isColorless: isColorlessOf(noColor),
+    isAscii: isAsciiOf(locale),
+  }
+
+  return handle.look
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : 'unknown error'
 }
 
 /** Opens the team view; false where the surface has no room for it. */
@@ -514,16 +533,23 @@ export function register(on: On, options: PluginOptions): void {
   let earlier: ReadonlySet<string> = new Set()
   const handle = newHandle()
 
-  registerModelPicker(on, options, handle)
-
   on('session.start', async ($, e, next) => {
-    const models = modelsOf(await currentOptionsOf($, options))
+    const models = modelsOf(options)
 
     for (const role of ROLES) {
       try {
-        await registerRole($, role, models.get(role.key) ?? FALLBACK_MODEL)
+        await $.agent.register({
+          name: role.key,
+          description: role.description,
+          prompt: role.prompt,
+          tools: role.tools,
+          model: models.get(role.key) ?? FALLBACK_MODEL,
+        })
       } catch (error: unknown) {
-        $.ui.log(`${PLUGIN}: could not register ${role.key}: ${messageOf(error)}`)
+        $.ui.log(
+          `${PLUGIN}: could not register ${role.key}: ` +
+            (error instanceof Error ? error.message : 'unknown error'),
+        )
       }
     }
 
@@ -531,7 +557,7 @@ export function register(on: On, options: PluginOptions): void {
       await $.command.register({
         name: COMMAND,
         description: 'Show the agent team, a plan and token estimate for a task, or the team view',
-        argumentHint: `[task | ${VIEW_ARGUMENT} | ${MODELS_ARGUMENT}]`,
+        argumentHint: `[task | ${VIEW_ARGUMENT}]`,
       })
     } catch (error: unknown) {
       $.ui.log(`${PLUGIN}: could not register /${COMMAND}: ${messageOf(error)}`)
@@ -544,25 +570,15 @@ export function register(on: On, options: PluginOptions): void {
     const task = e.args.trim()
 
     if (task === VIEW_ARGUMENT) {
-      return { text: (await openPane($)) ? 'Team view opened.' : noRoomText('team view') }
+      return { text: (await openPane($)) ? 'Team view opened.' : NO_ROOM_TEXT }
     }
 
-    if (task === MODELS_ARGUMENT) {
-      return { text: (await openModelsPane($)) ? MODELS_OPENED_TEXT : noRoomText('model picker') }
-    }
-
-    const current = await currentOptionsOf($, options)
-    const body = task === '' ? teamText(current) : dryRunText(task, current)
-    const warning = await routerWarning($, current)
-
-    return { text: warning === undefined ? body : `${body}\n\n${warning}` }
+    return { text: task === '' ? teamText(options) : dryRunText(task, options) }
   })
 
   on('prompt.submit', async ($, e, next) => {
     await guarded($, () => clearFinalStatus($, handle))
 
-    // The loaded options: a settings change reloads the module with new ones,
-    // so no prompt waits on reading the settings.
     const team = teamPromptFor(
       {
         text: e.text,
@@ -618,12 +634,6 @@ export function register(on: On, options: PluginOptions): void {
     }
 
     $.ui.toast(team.summary)
-
-    const warning = await routerWarning($, options, new Set(team.phases.flatMap(phase => phase.roles)))
-
-    if (warning !== undefined) {
-      $.ui.log(warning)
-    }
 
     await beginRun($, handle, team, wasRunning)
 

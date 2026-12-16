@@ -1,4 +1,4 @@
-import { MODEL_ID_PATTERN, PLUGIN } from './limits'
+import { CLAUDE_MODEL_PATTERN, PLUGIN } from './limits'
 
 export type RoleKey =
   | 'product-expert'
@@ -162,14 +162,14 @@ export function agentTypeOf(role: Role): string {
   return `${PLUGIN}:${role.key}`
 }
 
-/** A role's model: its option when well formed, else its default. */
+/** A role's model: its option when it is a Claude model, else its default. */
 export function modelOf(
   role: Role,
   options: Readonly<Record<string, unknown>>,
 ): string {
   const chosen = role.modelOption === undefined ? undefined : options[role.modelOption]
 
-  return typeof chosen === 'string' && MODEL_ID_PATTERN.test(chosen.trim())
+  return typeof chosen === 'string' && CLAUDE_MODEL_PATTERN.test(chosen.trim())
     ? chosen.trim()
     : role.defaultModel
 }

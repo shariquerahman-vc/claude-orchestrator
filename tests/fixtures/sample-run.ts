@@ -34,7 +34,7 @@ export const sampleRun: TeamRun = {
       tokens: 37_000, samples: [0, 10_000, 25_000, 37_000],
     },
     {
-      id: 'a5', role: 'backend-engineer', phase: 3, model: 'kimi-k2', status: 'running',
+      id: 'a5', role: 'backend-engineer', phase: 3, model: 'sonnet', status: 'running',
       label: 'adding /api/settings', startedAt: 280_000, brief: 'Build the API.',
       tokens: 35_000, samples: [0, 8_000, 35_000],
     },

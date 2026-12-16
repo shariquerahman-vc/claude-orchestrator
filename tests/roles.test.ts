@@ -12,7 +12,7 @@ const role = (key: string) => {
 
 describe('roles', () => {
   test('defaults the architect to Sonnet and Product and CTO to Opus', () => {
-    const options = { frontendModel: 'glm-4.6' }
+    const options = { frontendModel: 'opus' }
 
     expect(modelOf(role('solutions-architect'), options)).toBe('sonnet')
     expect(modelOf(role('product-expert'), options)).toBe('opus')
@@ -20,11 +20,11 @@ describe('roles', () => {
   })
 
   test('lets the planning roles take another model', () => {
-    const options = { productModel: 'sonnet', architectModel: 'opus', ctoModel: 'glm-4.6' }
+    const options = { productModel: 'sonnet', architectModel: 'opus', ctoModel: 'haiku' }
 
     expect(modelOf(role('product-expert'), options)).toBe('sonnet')
     expect(modelOf(role('solutions-architect'), options)).toBe('opus')
-    expect(modelOf(role('cto'), options)).toBe('glm-4.6')
+    expect(modelOf(role('cto'), options)).toBe('haiku')
   })
 
   test('falls back to a planning role\'s own default for a malformed model', () => {
@@ -39,19 +39,27 @@ describe('roles', () => {
     expect(new Set(options).size).toBe(ROLES.length)
   })
 
-  test('lets the engineers take a third-party model', () => {
-    const options = { frontendModel: 'glm-4.6', backendModel: 'kimi-k2', qaModel: 'qwen3-coder' }
+  test('lets the engineers take another Claude model, by alias or id', () => {
+    const options = { frontendModel: 'opus', backendModel: 'claude-sonnet-5-5', qaModel: 'Haiku' }
 
-    expect(modelOf(role('frontend-engineer'), options)).toBe('glm-4.6')
-    expect(modelOf(role('backend-engineer'), options)).toBe('kimi-k2')
-    expect(modelOf(role('qa-engineer'), options)).toBe('qwen3-coder')
+    expect(modelOf(role('frontend-engineer'), options)).toBe('opus')
+    expect(modelOf(role('backend-engineer'), options)).toBe('claude-sonnet-5-5')
+    expect(modelOf(role('qa-engineer'), options)).toBe('Haiku')
   })
 
-  test('lets the code reviewer take an outside model, and gives it the tools to fix', () => {
+  test('falls back to the role\'s default for a model that is not Claude\'s', () => {
+    const options = { frontendModel: 'glm-4.6', backendModel: 'kimi-k2', ctoModel: 'nvidia/nemotron-3-ultra-550b-a55b' }
+
+    expect(modelOf(role('frontend-engineer'), options)).toBe('sonnet')
+    expect(modelOf(role('backend-engineer'), options)).toBe('sonnet')
+    expect(modelOf(role('cto'), options)).toBe('opus')
+  })
+
+  test('lets the code reviewer take another model, and gives it the tools to fix', () => {
     const reviewer = role('code-reviewer')
 
     expect(modelOf(reviewer, {})).toBe('sonnet')
-    expect(modelOf(reviewer, { reviewerModel: 'glm-4.6' })).toBe('glm-4.6')
+    expect(modelOf(reviewer, { reviewerModel: 'opus' })).toBe('opus')
     expect(reviewer.tools).toContain('Edit')
     expect(reviewer.tools).toContain('Bash')
     expect(reviewer.area).toBeUndefined()

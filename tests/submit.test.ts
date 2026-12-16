@@ -62,9 +62,9 @@ describe('teamPromptFor', () => {
   })
 
   test('puts the engineers\' configured models in the estimate', () => {
-    const team = teamPromptFor(typed(TASK), { frontendModel: 'glm-4.6' })
+    const team = teamPromptFor(typed(TASK), { frontendModel: 'opus' })
 
-    expect(team?.instructions).toContain('| Frontend Engineer | glm-4.6 |')
+    expect(team?.instructions).toContain('| Frontend Engineer | opus |')
     expect(team?.instructions).toContain('| Backend Engineer | sonnet |')
   })
 
